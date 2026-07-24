@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>知阅 DeepRead — 原型图</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: #E8E8E8;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    min-height: 100vh;
+    padding: 20px;
+  }
+
+  /* 导航 */
+  .nav {
+    position: fixed;
+    top: 20px;
+    left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    z-index: 100;
+  }
+  .nav button {
+    padding: 8px 14px;
+    border: 1px solid #ccc;
+    background: #fff;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    text-align: left;
+    transition: all 0.2s;
+  }
+  .nav button:hover { background: #f0f0f0; }
+  .nav button.active { background: #2196F3; color: #fff; border-color: #2196F3; }
+
+  /* 手机外框 */
+  .phone-frame {
+    width: 375px;
+    height: 812px;
+    background: #fff;
+    border-radius: 40px;
+    overflow: hidden;
+    box-shadow: 0 8px 40px rgba(0,0,0,0.15);
+    position: relative;
+    margin-left: 200px;
+  }
+
+  /* 状态栏 */
+  .status-bar {
+    height: 44px;
+    background: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #1a1a1a;
+  }
+  .status-bar .time { font-size: 14px; font-weight: 700; }
+  .status-bar .icons { display: flex; gap: 4px; font-size: 11px; }
+
+  /* 页面容器 */
+  .screen { display: none; height: calc(100% - 44px); flex-direction: column; }
+  .screen.active { display: flex; }
+
+  /* ========== 书库页 ========== */
+  .bookshelf-header {
+    padding: 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .bookshelf-header h1 { font-size: 22px; font-weight: 700; }
+  .bookshelf-header .add-btn {
+    width: 36px; height: 36px;
+    border-radius: 50%;
+    background: #2196F3;
+    color: #fff;
+    border: none;
+    font-size: 20px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* 今日统计卡片 */
+  .today-stats {
+    margin: 0 16px 12px;
+    padding: 14px 16px;
+    background: #F5F5F5;
+    border-radius: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .today-stats .stat-item { text-align: center; }
+  .today-stats .stat-value { font-size: 20px; font-weight: 700; color: #2196F3; }
+  .today-stats .stat-label { font-size: 11px; color: #999; margin-top: 2px; }
+
+  /* 书籍列表 */
+  .book-list { flex: 1; overflow-y: auto; padding: 0 16px; }
+  .book-card {
+    display: flex;
+    gap: 12px;
+    padding: 12px 0;
+    border-bottom: 0.5px solid #eee;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .book-card:hover { background: #fafafa; }
+  .book-cover {
+    width: 60px; height: 80px;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    border-radius: 4px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 10px;
+    text-align: center;
+    padding: 4px;
+  }
+  .book-info { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+  .book-title { font-size: 15px; font-weight: 600; color: #1a1a1a; }
+  .book-author { font-size: 12px; color: #999; }
+  .book-meta { font-size: 11px; color: #bbb; }
+  .book-progress {
+    width: 100%; height: 3px; background: #eee; border-radius: 2px; margin-top: 4px;
+  }
+  .book-progress-fill { height: 100%; background: #2196F3; border-radius: 2px; }
+
+  /* 底部 Tab */
+  .bottom-tab {
+    height: 56px;
+    border-top: 0.5px solid #eee;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    background: #fff;
+  }
+  .tab-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    font-size: 10px;
+    color: #999;
+    cursor: pointer;
+    padding: 6px 12px;
+  }
+  .tab-item.active { color: #2196F3; }
+  .tab-item .tab-icon { font-size: 20px; }
+
+  /* ========== 阅读页 ========== */
+  .reader-header {
+    height: 48px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    border-bottom: 0.5px solid #eee;
+  }
+  .reader-header .back-btn { font-size: 18px; cursor: pointer; padding: 8px; }
+  .reader-header .title { flex: 1; text-align: center; font-size: 14px; font-weight: 500; }
+  .reader-header .bookmark-btn { font-size: 18px; cursor: pointer; padding: 8px; }
+
+  .reader-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 16px;
+    line-height: 1.8;
+    font-size: 16px;
+    color: #1a1a1a;
+  }
+  .reader-content .chapter-title {
+    font-size: 20px;
+    font-weight: 700;
+    margin-bottom: 20px;
+    text-align: center;
+  }
+  .reader-content p { margin-bottom: 16px; text-indent: 2em; }
+  .reader-content .selected-word {
+    background: #FFE082;
+    padding: 1px 2px;
+    border-radius: 2px;
+  }
+  .reader-content .quote {
+    border-left: 3px solid #2196F3;
+    padding-left: 12px;
+    color: #666;
+    font-style: italic;
+    margin: 16px 0;
+    text-indent: 0;
+  }
+
+  .reader-toolbar {
+    height: 52px;
+    border-top: 0.5px solid #eee;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    background: #fff;
+  }
+  .toolbar-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    font-size: 10px;
+    color: #666;
+    cursor: pointer;
+    padding: 6px 12px;
+  }
+  .toolbar-btn .btn-icon { font-size: 18px; }
+
+  /* ========== 翻译卡片 ========== */
+  .translation-overlay {
+    display: none;
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    top: 0;
+    background: rgba(0,0,0,0.3);
+    z-index: 50;
+  }
+  .translation-overlay.active { display: block; }
+  .translation-card {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: #fff;
+    border-radius: 16px 16px 0 0;
+    padding: 16px 20px 32px;
+    box-shadow: 0 -4px 20px rgba(0,0,0,0.1);
+    max-height: 60%;
+    overflow-y: auto;
+  }
+  .card-handle {
+    width: 36px; height: 4px;
+    background: #ddd;
+    border-radius: 2px;
+    margin: 0 auto 16px;
+  }
+  .card-word-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+  }
+  .card-word { font-size: 20px; font-weight: 700; }
+  .card-phonetic { font-size: 13px; color: #666; margin-bottom: 8px; }
+  .card-pronunciation { display: flex; gap: 8px; }
+  .pron-btn {
+    padding: 4px 10px;
+    border: 1px solid #ddd;
+    border-radius: 16px;
+    font-size: 12px;
+    cursor: pointer;
+    background: #fff;
+  }
+  .pron-btn:hover { background: #f5f5f5; }
+  .card-divider { height: 0.5px; background: #eee; margin: 12px 0; }
+  .card-section-title { font-size: 12px; color: #999; margin-bottom: 6px; }
+  .card-meaning { font-size: 14px; color: #333; line-height: 1.6; margin-bottom: 12px; }
+  .card-engine-switch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: #F5F5F5;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+    margin-bottom: 12px;
+  }
+  .card-actions {
+    display: flex;
+    gap: 12px;
+  }
+  .card-action-btn {
+    flex: 1;
+    padding: 10px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    text-align: center;
+    font-size: 13px;
+    cursor: pointer;
+    background: #fff;
+  }
+  .card-action-btn:hover { background: #f5f5f5; }
+  .card-action-btn.primary { background: #2196F3; color: #fff; border-color: #2196F3; }
+
+  /* 引擎 Tab */
+  .engine-tabs {
+    display: flex;
+    gap: 0;
+    margin-bottom: 12px;
+    border-bottom: 1px solid #eee;
+    overflow-x: auto;
+  }
+  .engine-tab {
+    padding: 8px 14px;
+    font-size: 13px;
+    color: #666;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.2s;
+  }
+  .engine-tab:hover { color: #333; }
+  .engine-tab.active { color: #2196F3; border-bottom-color: #2196F3; font-weight: 600; }
+  .engine-tab.disabled { color: #ccc; cursor: default; }
+
+  /* ========== TTS 控制条 ========== */
+  .tts-bar {
+    display: none;
+    position: absolute;
+    bottom: 52px;
+    left: 0;
+    right: 0;
+    background: #fff;
+    border-top: 0.5px solid #eee;
+    padding: 10px 16px;
+    z-index: 40;
+  }
+  .tts-bar.active { display: block; }
+  .tts-progress {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 11px;
+    color: #999;
+  }
+  .tts-progress-bar {
+    flex: 1;
+    height: 3px;
+    background: #eee;
+    border-radius: 2px;
+  }
+  .tts-progress-fill {
+    width: 35%;
+    height: 100%;
+    background: #2196F3;
+    border-radius: 2px;
+  }
+  .tts-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+  }
+  .tts-btn {
+    font-size: 20px;
+    cursor: pointer;
+    padding: 4px;
+    color: #333;
+    background: none;
+    border: none;
+  }
+  .tts-btn.play { font-size: 28px; color: #2196F3; }
+  .tts-speed {
+    font-size: 12px;
+    padding: 3px 8px;
+    border: 1px solid #ddd;
+    border-radius: 10px;
+    cursor: pointer;
+    background: #fff;
+  }
+
+  /* ========== 统计页 ========== */
+  .stats-header {
+    padding: 16px;
+    text-align: center;
+  }
+  .stats-header h1 { font-size: 20px; font-weight: 700; }
+  .stats-summary {
+    display: flex;
+    justify-content: space-around;
+    padding: 16px;
+    margin: 0 16px 16px;
+    background: #F5F5F5;
+    border-radius: 12px;
+  }
+  .stats-summary .stat { text-align: center; }
+  .stats-summary .stat-num { font-size: 24px; font-weight: 700; color: #2196F3; }
+  .stats-summary .stat-label { font-size: 11px; color: #999; margin-top: 2px; }
+  .chart-container {
+    margin: 0 16px;
+    padding: 16px;
+    background: #F5F5F5;
+    border-radius: 12px;
+  }
+  .chart-title { font-size: 14px; font-weight: 600; margin-bottom: 12px; }
+  .chart-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    height: 120px;
+    padding-bottom: 24px;
+    position: relative;
+  }
+  .chart-bar-group { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .chart-bar {
+    width: 100%;
+    background: #2196F3;
+    border-radius: 4px 4px 0 0;
+    min-height: 4px;
+    transition: height 0.3s;
+  }
+  .chart-bar-label { font-size: 10px; color: #999; }
+  .chart-tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .chart-tab {
+    padding: 4px 12px;
+    border-radius: 12px;
+    font-size: 12px;
+    cursor: pointer;
+    background: #eee;
+    color: #666;
+  }
+  .chart-tab.active { background: #2196F3; color: #fff; }
+
+  /* ========== 设置页 ========== */
+  .settings-header {
+    padding: 16px;
+    text-align: center;
+    border-bottom: 0.5px solid #eee;
+  }
+  .settings-header h1 { font-size: 20px; font-weight: 700; }
+  .settings-list { flex: 1; overflow-y: auto; }
+  .settings-group-title {
+    padding: 12px 16px 6px;
+    font-size: 12px;
+    color: #999;
+    font-weight: 500;
+  }
+  .settings-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 16px;
+    border-bottom: 0.5px solid #f0f0f0;
+    cursor: pointer;
+  }
+  .settings-item:hover { background: #fafafa; }
+  .settings-item .label { font-size: 15px; color: #1a1a1a; }
+  .settings-item .value { font-size: 14px; color: #999; display: flex; align-items: center; gap: 4px; }
+  .settings-item .arrow { color: #ccc; font-size: 14px; }
+
+  /* ========== 侧滑目录 ========== */
+  .drawer-overlay {
+    display: none;
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(0,0,0,0.3);
+    z-index: 60;
+  }
+  .drawer-overlay.active { display: block; }
+  .drawer-panel {
+    position: absolute;
+    top: 0; left: 0;
+    width: 280px;
+    height: 100%;
+    background: #fff;
+    box-shadow: 4px 0 20px rgba(0,0,0,0.1);
+    z-index: 61;
+    display: none;
+    flex-direction: column;
+  }
+  .drawer-panel.active { display: flex; }
+  .drawer-header {
+    padding: 48px 16px 12px;
+    font-size: 16px;
+    font-weight: 600;
+    border-bottom: 0.5px solid #eee;
+  }
+  .drawer-list { flex: 1; overflow-y: auto; }
+  .drawer-item {
+    padding: 12px 16px;
+    font-size: 14px;
+    color: #333;
+    cursor: pointer;
+    border-bottom: 0.5px solid #f5f5f5;
+  }
+  .drawer-item:hover { background: #f5f5f5; }
+  .drawer-item.current { color: #2196F3; font-weight: 600; background: #E3F2FD; }
+
+  /* ========== 筛出菜单 ========== */
+  .context-menu {
+    display: none;
+    position: absolute;
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+    z-index: 70;
+    overflow: hidden;
+    min-width: 140px;
+  }
+  .context-menu.active { display: block; }
+  .context-menu-item {
+    padding: 12px 16px;
+    font-size: 14px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .context-menu-item:hover { background: #f5f5f5; }
+  .context-menu-item.danger { color: #F44336; }
+
+  /* 标注 */
+  .wireframe-note {
+    position: absolute;
+    background: #FFF9C4;
+    border: 1px solid #F9A825;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 10px;
+    color: #795548;
+    white-space: nowrap;
+    z-index: 80;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<!-- 导航 -->
+<div class="nav">
+  <button class="active" onclick="showScreen('bookshelf')">📚 书库页</button>
+  <button onclick="showScreen('reader')">📖 阅读页</button>
+  <button onclick="showScreen('translation')">🔤 翻译卡片</button>
+  <button onclick="showScreen('tts')">🔊 听书控制</button>
+  <button onclick="showScreen('stats')">📊 统计页</button>
+  <button onclick="showScreen('bookmarks')">📑 书签/笔记</button>
+  <button onclick="showScreen('settings')">⚙ 设置页</button>
+  <button onclick="showScreen('drawer')">📋 章节目录</button>
+  <button onclick="showScreen('context')">📋 长按菜单</button>
+</div>
+
+<!-- 手机外框 -->
+<div class="phone-frame">
+
+  <!-- 状态栏 -->
+  <div class="status-bar">
+    <span class="time">9:41</span>
+    <span class="icons">📶 🔋</span>
+  </div>
+
+  <!-- ====== 书库页 ====== -->
+  <div id="screen-bookshelf" class="screen active">
+    <div class="bookshelf-header">
+      <h1>知阅</h1>
+      <button class="add-btn">+</button>
+    </div>
+    <div class="today-stats">
+      <div class="stat-item">
+        <div class="stat-value">1h23m</div>
+        <div class="stat-label">今日阅读</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value">7天</div>
+        <div class="stat-label">连续打卡</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value">3</div>
+        <div class="stat-label">在读书籍</div>
+      </div>
+    </div>
+    <div class="book-list">
+      <div class="book-card" onclick="showScreen('reader')">
+        <div class="book-cover">Atomic<br>Habits</div>
+        <div class="book-info">
+          <div class="book-title">Atomic Habits</div>
+          <div class="book-author">James Clear</div>
+          <div class="book-meta">已读 68% · 3h前</div>
+          <div class="book-progress"><div class="book-progress-fill" style="width:68%"></div></div>
+        </div>
+      </div>
+      <div class="book-card" onclick="showScreen('reader')">
+        <div class="book-cover" style="background:linear-gradient(135deg,#f093fb 0%,#f5576c 100%)">The<br>Alchemist</div>
+        <div class="book-info">
+          <div class="book-title">The Alchemist</div>
+          <div class="book-author">Paulo Coelho</div>
+          <div class="book-meta">已读 23% · 昨天</div>
+          <div class="book-progress"><div class="book-progress-fill" style="width:23%"></div></div>
+        </div>
+      </div>
+      <div class="book-card" onclick="showScreen('reader')">
+        <div class="book-cover" style="background:linear-gradient(135deg,#4facfe 0%,#00f2fe 100%)">Sapiens</div>
+        <div class="book-info">
+          <div class="book-title">Sapiens: A Brief History...</div>
+          <div class="book-author">Yuval Noah Harari</div>
+          <div class="book-meta">已读 5% · 3天前</div>
+          <div class="book-progress"><div class="book-progress-fill" style="width:5%"></div></div>
+        </div>
+      </div>
+      <div class="book-card" onclick="showScreen('reader')">
+        <div class="book-cover" style="background:linear-gradient(135deg,#43e97b 0%,#38f9d7 100%)">Rich Dad<br>Poor Dad</div>
+        <div class="book-info">
+          <div class="book-title">Rich Dad Poor Dad</div>
+          <div class="book-author">Robert Kiyosaki</div>
+          <div class="book-meta">已读 100% · 上周</div>
+          <div class="book-progress"><div class="book-progress-fill" style="width:100%"></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="bottom-tab">
+      <div class="tab-item active"><span class="tab-icon">📚</span>书库</div>
+      <div class="tab-item" onclick="showScreen('stats')"><span class="tab-icon">📊</span>统计</div>
+      <div class="tab-item" onclick="showScreen('settings')"><span class="tab-icon">⚙</span>设置</div>
+    </div>
+  </div>
+
+  <!-- ====== 阅读页 ====== -->
+  <div id="screen-reader" class="screen">
+    <div class="reader-header">
+      <span class="back-btn" onclick="showScreen('bookshelf')">←</span>
+      <span class="title">Chapter 1: The Surprising Power...</span>
+      <span class="bookmark-btn" onclick="toggleBookmark()">🔖</span>
+    </div>
+    <div class="reader-content" id="reader-content">
+      <div class="chapter-title">Chapter 1: The Surprising Power of Atomic Habits</div>
+      <p>THE FATE OF British Cycling changed one day in 2003. The organization, which governed professional cycling in Great Britain, had recently hired Dave Brailsford as its new performance director. At the time, professional cyclists in Great Britain had endured nearly one hundred years of mediocrity.</p>
+      <p>Since 1908, British riders had won just a single gold medal at the Olympic Games, and they had fared even worse in cycling's biggest race, the Tour de France. In 110 years, no British cyclist had ever won the event.</p>
+      <p>In fact, the performance of British riders had been so underwhelming that one of the top bike manufacturers in Europe <span class="selected-word" onclick="showTranslation('refused')">refused</span> to sell bikes to the team because they were afraid that it would hurt sales if other professionals saw the Brits using their gear.</p>
+      <p class="quote">"The whole principle came from the idea that if you broke down everything you could think of that goes into riding a bike, and then improve it by 1%, you will get a significant increase when you put them all together." — Dave Brailsford</p>
+      <p>Brailsford had been hired to put British Cycling on a new trajectory. What made him different from previous coaches was his relentless commitment to a strategy that he referred to as the "aggregation of marginal gains," which was the philosophy of searching for a tiny margin of improvement in everything you do.</p>
+      <p>Brailsford said, "The whole principle came from the idea that if you broke down everything you could think of that goes into riding a bike, and then improve it by 1%, you will get a significant increase when you put them all together."</p>
+    </div>
+
+    <!-- TTS 控制条 -->
+    <div class="tts-bar" id="tts-bar">
+      <div class="tts-progress">
+        <span>Ch.1</span>
+        <div class="tts-progress-bar"><div class="tts-progress-fill"></div></div>
+        <span>35%</span>
+      </div>
+      <div class="tts-controls">
+        <button class="tts-btn">⏮</button>
+        <button class="tts-btn play" onclick="toggleTts()">▶</button>
+        <button class="tts-btn">⏭</button>
+        <button class="tts-speed">1.0x</button>
+        <button class="tts-btn" style="font-size:14px">⏰ 30min</button>
+      </div>
+    </div>
+
+    <div class="reader-toolbar">
+      <div class="toolbar-btn" onclick="openDrawer()"><span class="btn-icon">📋</span>目录</div>
+      <div class="toolbar-btn"><span class="btn-icon">Aa</span>设置</div>
+      <div class="toolbar-btn" onclick="toggleTts()"><span class="btn-icon">🔊</span>听书</div>
+    </div>
+  </div>
+
+  <!-- ====== 翻译卡片覆盖层 ====== -->
+  <div class="translation-overlay" id="screen-translation" onclick="if(event.target===this)closeTranslation()">
+    <div class="translation-card">
+      <div class="card-handle"></div>
+      <!-- 单词 + 发音 -->
+      <div class="card-word-row">
+        <span class="card-word">refused</span>
+        <div class="card-pronunciation">
+          <button class="pron-btn">🇬🇧 UK</button>
+          <button class="pron-btn">🇺🇸 US</button>
+        </div>
+      </div>
+      <div class="card-phonetic">/rɪˈfjuːzd/</div>
+      <div class="card-divider"></div>
+      <!-- 引擎 Tab 切换 -->
+      <div class="engine-tabs">
+        <button class="engine-tab active" onclick="switchEngine(this,'dict')">内置词典</button>
+        <button class="engine-tab" onclick="switchEngine(this,'baidu')">百度翻译</button>
+        <button class="engine-tab disabled" onclick="switchEngine(this,'baidu-llm')">百度大模型</button>
+        <button class="engine-tab disabled" onclick="switchEngine(this,'mimo')">MiMo</button>
+      </div>
+      <!-- 引擎内容区 -->
+      <div class="engine-content" id="engine-dict">
+        <div class="card-meaning">v. 拒绝（refuse的过去式）；回绝；推却</div>
+        <div style="font-size:12px;color:#999;margin-top:-8px;margin-bottom:8px">常用释义 · 来自四六级/雅思词表</div>
+      </div>
+      <div class="engine-content" id="engine-baidu" style="display:none">
+        <div class="card-meaning">拒绝了；谢绝了</div>
+        <div style="font-size:12px;color:#999;margin-top:-8px;margin-bottom:8px">百度翻译 · 免费版</div>
+      </div>
+      <div class="engine-content" id="engine-baidu-llm" style="display:none">
+        <div class="card-meaning" style="color:#bbb">未配置 API Key</div>
+        <div style="font-size:12px;color:#bbb;margin-top:-8px;margin-bottom:8px">请在设置中配置千帆 AK/SK</div>
+      </div>
+      <div class="engine-content" id="engine-mimo" style="display:none">
+        <div class="card-meaning" style="color:#bbb">未配置 API Key</div>
+        <div style="font-size:12px;color:#bbb;margin-top:-8px;margin-bottom:8px">请在设置中配置 MiMo Key</div>
+      </div>
+      <div class="card-divider"></div>
+      <!-- 操作按钮 -->
+      <div class="card-actions">
+        <button class="card-action-btn">📖 生词本</button>
+        <button class="card-action-btn">🔊 朗读</button>
+        <button class="card-action-btn primary">🔍 AI分析</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== 侧滑目录 ====== -->
+  <div class="drawer-overlay" id="screen-drawer" onclick="closeDrawer()"></div>
+  <div class="drawer-panel" id="drawer-panel">
+    <div class="drawer-header">目录 · Atomic Habits</div>
+    <div class="drawer-list">
+      <div class="drawer-item current">Chapter 1: The Surprising Power...</div>
+      <div class="drawer-item">Chapter 2: How Your Habits Shape...</div>
+      <div class="drawer-item">Chapter 3: How to Build Better Habits</div>
+      <div class="drawer-item">Chapter 4: The Man Who Didn't Look Right</div>
+      <div class="drawer-item">Chapter 5: The Best Way to Start a New Habit</div>
+      <div class="drawer-item">Chapter 6: Motivation Is Overrated</div>
+      <div class="drawer-item">Chapter 7: The Secret to Self-Control</div>
+      <div class="drawer-item">Chapter 8: How to Make a Habit Irresistible</div>
+      <div class="drawer-item">Chapter 9: The Role of Family</div>
+      <div class="drawer-item">Chapter 10: How to Find Your Identity</div>
+    </div>
+  </div>
+
+  <!-- ====== 统计页 ====== -->
+  <div id="screen-stats" class="screen">
+    <div class="stats-header"><h1>阅读统计</h1></div>
+    <div class="stats-summary">
+      <div class="stat">
+        <div class="stat-num">1h23m</div>
+        <div class="stat-label">今日</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num">7</div>
+        <div class="stat-label">连续打卡</div>
+      </div>
+      <div class="stat">
+        <div class="stat-num">42h</div>
+        <div class="stat-label">总计</div>
+      </div>
+    </div>
+    <div class="chart-container">
+      <div class="chart-tabs">
+        <span class="chart-tab active">周</span>
+        <span class="chart-tab">月</span>
+        <span class="chart-tab">年</span>
+      </div>
+      <div class="chart-title">本周阅读时长</div>
+      <div class="chart-bars">
+        <div class="chart-bar-group"><div class="chart-bar" style="height:40px"></div><span class="chart-bar-label">一</span></div>
+        <div class="chart-bar-group"><div class="chart-bar" style="height:65px"></div><span class="chart-bar-label">二</span></div>
+        <div class="chart-bar-group"><div class="chart-bar" style="height:30px"></div><span class="chart-bar-label">三</span></div>
+        <div class="chart-bar-group"><div class="chart-bar" style="height:80px"></div><span class="chart-bar-label">四</span></div>
+        <div class="chart-bar-group"><div class="chart-bar" style="height:55px"></div><span class="chart-bar-label">五</span></div>
+        <div class="chart-bar-group"><div class="chart-bar" style="height:95px"></div><span class="chart-bar-label">六</span></div>
+        <div class="chart-bar-group"><div class="chart-bar" style="height:83px;background:#64B5F6"></div><span class="chart-bar-label">日</span></div>
+      </div>
+    </div>
+    <div class="chart-container" style="margin-top:12px">
+      <div class="chart-title">单书时长</div>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:8px">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span style="font-size:13px">Atomic Habits</span>
+          <span style="font-size:13px;color:#2196F3;font-weight:600">28h 15m</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span style="font-size:13px">The Alchemist</span>
+          <span style="font-size:13px;color:#2196F3;font-weight:600">8h 42m</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span style="font-size:13px">Sapiens</span>
+          <span style="font-size:13px;color:#2196F3;font-weight:600">3h 18m</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span style="font-size:13px">Rich Dad Poor Dad</span>
+          <span style="font-size:13px;color:#2196F3;font-weight:600">2h 05m</span>
+        </div>
+      </div>
+    </div>
+    <div class="bottom-tab">
+      <div class="tab-item" onclick="showScreen('bookshelf')"><span class="tab-icon">📚</span>书库</div>
+      <div class="tab-item active"><span class="tab-icon">📊</span>统计</div>
+      <div class="tab-item" onclick="showScreen('settings')"><span class="tab-icon">⚙</span>设置</div>
+    </div>
+  </div>
+
+  <!-- ====== 书签/笔记 ====== -->
+  <div id="screen-bookmarks" class="screen">
+    <div class="reader-header">
+      <span class="back-btn" onclick="showScreen('reader')">←</span>
+      <span class="title">书签与笔记</span>
+      <span style="width:36px"></span>
+    </div>
+    <div style="display:flex;border-bottom:0.5px solid #eee">
+      <div style="flex:1;text-align:center;padding:12px;font-size:14px;font-weight:600;color:#2196F3;border-bottom:2px solid #2196F3">书签</div>
+      <div style="flex:1;text-align:center;padding:12px;font-size:14px;color:#999;cursor:pointer" onclick="switchTab('notes')">笔记</div>
+    </div>
+    <div class="book-list" style="padding:0">
+      <div style="padding:14px 16px;border-bottom:0.5px solid #f0f0f0;cursor:pointer">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <span style="font-size:14px;font-weight:500">Chapter 1 · 段落 3</span>
+          <span style="font-size:11px;color:#bbb">今天 09:23</span>
+        </div>
+        <div style="font-size:12px;color:#999;line-height:1.5">...the performance of British riders had been so underwhelming that one of the top bike manufacturers...</div>
+      </div>
+      <div style="padding:14px 16px;border-bottom:0.5px solid #f0f0f0;cursor:pointer">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <span style="font-size:14px;font-weight:500">Chapter 1 · 段落 5</span>
+          <span style="font-size:11px;color:#bbb">昨天 21:15</span>
+        </div>
+        <div style="font-size:12px;color:#999;line-height:1.5">...searching for a tiny margin of improvement in everything you do...</div>
+      </div>
+      <div style="padding:14px 16px;border-bottom:0.5px solid #f0f0f0;cursor:pointer">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <span style="font-size:14px;font-weight:500">Chapter 2 · 段落 1</span>
+          <span style="font-size:11px;color:#bbb">昨天 20:48</span>
+        </div>
+        <div style="font-size:12px;color:#999;line-height:1.5">Chapter 2: How Your Habits Shape Your Identity...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== 设置页 ====== -->
+  <div id="screen-settings" class="screen">
+    <div class="settings-header"><h1>设置</h1></div>
+    <div class="settings-list">
+      <div class="settings-group-title">阅读设置</div>
+      <div class="settings-item">
+        <span class="label">字号</span>
+        <span class="value">18sp <span class="arrow">›</span></span>
+      </div>
+      <div class="settings-item">
+        <span class="label">行距</span>
+        <span class="value">1.8x <span class="arrow">›</span></span>
+      </div>
+      <div class="settings-item">
+        <span class="label">字体</span>
+        <span class="value">系统默认 <span class="arrow">›</span></span>
+      </div>
+      <div class="settings-item">
+        <span class="label">主题</span>
+        <span class="value">跟随系统 <span class="arrow">›</span></span>
+      </div>
+
+      <div class="settings-group-title">翻译设置</div>
+      <div class="settings-item">
+        <span class="label">默认引擎</span>
+        <span class="value">离线词典 <span class="arrow">›</span></span>
+      </div>
+      <div class="settings-item">
+        <span class="label">百度翻译 Key</span>
+        <span class="value">已配置 <span class="arrow">›</span></span>
+      </div>
+
+      <div class="settings-group-title">其他</div>
+      <div class="settings-item">
+        <span class="label">关于知阅</span>
+        <span class="value">v1.0.0 <span class="arrow">›</span></span>
+      </div>
+    </div>
+    <div class="bottom-tab">
+      <div class="tab-item" onclick="showScreen('bookshelf')"><span class="tab-icon">📚</span>书库</div>
+      <div class="tab-item" onclick="showScreen('stats')"><span class="tab-icon">📊</span>统计</div>
+      <div class="tab-item active"><span class="tab-icon">⚙</span>设置</div>
+    </div>
+  </div>
+
+  <!-- ====== 长按菜单 ====== -->
+  <div id="screen-context" class="screen" style="position:relative">
+    <div class="reader-header">
+      <span class="back-btn" onclick="showScreen('reader')">←</span>
+      <span class="title">Chapter 1: The Surprising Power...</span>
+      <span class="bookmark-btn">🔖</span>
+    </div>
+    <div class="reader-content" style="position:relative">
+      <div class="chapter-title">Chapter 1: The Surprising Power of Atomic Habits</div>
+      <p>THE FATE OF British Cycling changed one day in 2003. The organization, which governed professional cycling in Great Britain, had recently hired Dave Brailsford as its new performance director.</p>
+      <p style="position:relative">In fact, the performance of British riders had been so underwhelming that one of the top bike manufacturers in Europe <span style="background:#2196F3;color:#fff;padding:2px 4px;border-radius:3px">refused to sell bikes</span> to the team because they were afraid that it would hurt sales.</p>
+      <!-- 长按菜单 -->
+      <div class="context-menu active" style="top:180px;left:60px">
+        <div class="context-menu-item" onclick="showTranslation('')">🔤 翻译</div>
+        <div class="context-menu-item">📋 复制</div>
+        <div class="context-menu-item">📝 写笔记</div>
+        <div class="context-menu-item">🔖 添加书签</div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // 页面切换
+  function showScreen(name) {
+    // 隐藏所有页面
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
+    // 关闭弹层
+    document.getElementById('screen-translation').classList.remove('active');
+    closeDrawer();
+    // 显示目标页面
+    const screen = document.getElementById('screen-' + name);
+    if (screen) screen.classList.add('active');
+    // 更新导航高亮
+    const navBtns = document.querySelectorAll('.nav button');
+    const idx = ['bookshelf','reader','translation','tts','stats','bookmarks','settings','drawer','context'].indexOf(name);
+    if (idx >= 0 && navBtns[idx]) navBtns[idx].classList.add('active');
+    // 如果是翻译页，显示覆盖层
+    if (name === 'translation') {
+      document.getElementById('screen-reader').classList.add('active');
+      document.getElementById('screen-translation').classList.add('active');
+    }
+    // 如果是听书页，显示 reader + tts bar
+    if (name === 'tts') {
+      document.getElementById('screen-reader').classList.add('active');
+      document.getElementById('tts-bar').classList.add('active');
+    }
+    // 如果是目录页
+    if (name === 'drawer') {
+      document.getElementById('screen-reader').classList.add('active');
+      document.getElementById('drawer-panel').classList.add('active');
+      document.getElementById('screen-drawer').classList.add('active');
+    }
+  }
+
+  function showTranslation(word) {
+    showScreen('translation');
+  }
+  function closeTranslation() {
+    document.getElementById('screen-translation').classList.remove('active');
+    showScreen('reader');
+  }
+  function toggleTts() {
+    const bar = document.getElementById('tts-bar');
+    bar.classList.toggle('active');
+  }
+  function openDrawer() {
+    document.getElementById('drawer-panel').classList.add('active');
+    document.getElementById('screen-drawer').classList.add('active');
+  }
+  function closeDrawer() {
+    document.getElementById('drawer-panel').classList.remove('active');
+    document.getElementById('screen-drawer').classList.remove('active');
+  }
+  function toggleBookmark() {
+    const btn = document.querySelector('.bookmark-btn');
+    btn.textContent = btn.textContent === '🔖' ? '📌' : '🔖';
+  }
+
+  // 引擎 Tab 切换
+  function switchEngine(tab, engineId) {
+    if (tab.classList.contains('disabled')) return;
+    // 更新 Tab 高亮
+    document.querySelectorAll('.engine-tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    // 切换内容
+    document.querySelectorAll('.engine-content').forEach(c => c.style.display = 'none');
+    const content = document.getElementById('engine-' + engineId);
+    if (content) content.style.display = 'block';
+  }
+</script>
+
+</body>
+</html>

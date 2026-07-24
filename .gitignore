@@ -1,0 +1,31 @@
+# Gradle
+.gradle/
+build/
+*/build/
+local.properties
+gradle.properties
+
+# IDE
+.idea/
+*.iml
+*.iws
+*.ipr
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Android
+*.apk
+*.ap_
+*.dex
+*.class
+
+# Logs
+buglogs/
+
+# Mimocode
+.mimocode/
+
+# Node (if any)
+node_modules/
