@@ -4,6 +4,10 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import com.deepread.data.DisplaySettings
+import com.deepread.data.DisplaySettingsRepository
+import com.deepread.data.FontFamily
+import com.deepread.data.ThemeMode
 import com.deepread.data.db.dao.ChapterDao
 import com.deepread.data.db.dao.ReadingProgressDao
 import com.deepread.data.db.entity.Book
@@ -23,7 +27,8 @@ class ReaderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val bookRepository: BookRepository,
     private val chapterDao: ChapterDao,
-    private val readingProgressDao: ReadingProgressDao
+    private val readingProgressDao: ReadingProgressDao,
+    private val displaySettingsRepository: DisplaySettingsRepository
 ) : AndroidViewModel(application) {
 
     private val bookId: Long = savedStateHandle["bookId"] ?: 0L
@@ -35,6 +40,7 @@ class ReaderViewModel @Inject constructor(
 
     init {
         loadBook()
+        collectDisplaySettings()
     }
 
     private fun loadBook() {
@@ -47,7 +53,7 @@ class ReaderViewModel @Inject constructor(
             val paraIdx = progress?.paragraphIndex ?: 0
             val offset = progress?.charOffset ?: 0
 
-            _uiState.value = ReaderUiState(
+            _uiState.value = _uiState.value.copy(
                 book = book,
                 chapters = chapters,
                 currentChapterIndex = chapterIdx,
@@ -60,6 +66,38 @@ class ReaderViewModel @Inject constructor(
 
             bookRepository.updateBook(book.copy(lastReadTime = System.currentTimeMillis()))
         }
+    }
+
+    private fun collectDisplaySettings() {
+        viewModelScope.launch {
+            displaySettingsRepository.settings.collect { settings ->
+                _uiState.value = _uiState.value.copy(displaySettings = settings)
+            }
+        }
+    }
+
+    fun updateFontSize(size: Int) {
+        viewModelScope.launch { displaySettingsRepository.updateFontSize(size) }
+    }
+
+    fun updateLineSpacing(spacing: Float) {
+        viewModelScope.launch { displaySettingsRepository.updateLineSpacing(spacing) }
+    }
+
+    fun updateFontFamily(family: FontFamily) {
+        viewModelScope.launch { displaySettingsRepository.updateFontFamily(family) }
+    }
+
+    fun updateThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { displaySettingsRepository.updateThemeMode(mode) }
+    }
+
+    fun updateBrightness(value: Float) {
+        viewModelScope.launch { displaySettingsRepository.updateBrightness(value) }
+    }
+
+    fun toggleDisplaySettings() {
+        _uiState.value = _uiState.value.copy(showDisplaySettings = !_uiState.value.showDisplaySettings)
     }
 
     fun loadChapter(index: Int) {
@@ -78,11 +116,9 @@ class ReaderViewModel @Inject constructor(
         isNavigating = false
     }
 
-    // 只更新当前可见章节，不改变恢复目标
     fun updateCurrentChapter(index: Int) {
         if (index != _uiState.value.currentChapterIndex) {
             _uiState.value = _uiState.value.copy(currentChapterIndex = index)
-            // 注意：不修改 restoreChapterIndex / restoreParagraphIndex / restoreScrollOffset
         }
     }
 
@@ -141,10 +177,12 @@ data class ReaderUiState(
     val chapters: List<Chapter> = emptyList(),
     val currentChapterIndex: Int = 0,
     val currentChapter: Chapter? = null,
-    val restoreChapterIndex: Int = 0,   // 恢复目标章节（只在 loadBook/loadChapter 时设置）
+    val restoreChapterIndex: Int = 0,
     val restoreParagraphIndex: Int = 0,
     val restoreScrollOffset: Int = 0,
     val isLoading: Boolean = true,
     val isDrawerOpen: Boolean = false,
-    val isTtsPlaying: Boolean = false
+    val isTtsPlaying: Boolean = false,
+    val displaySettings: DisplaySettings = DisplaySettings(),
+    val showDisplaySettings: Boolean = false
 )

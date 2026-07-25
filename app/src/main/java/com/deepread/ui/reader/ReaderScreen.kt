@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -63,7 +64,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil.compose.rememberAsyncImagePainter
+import com.deepread.data.DisplaySettings
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -77,6 +78,22 @@ fun ReaderScreen(
     val uiState by viewModel.uiState.collectAsState()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    // 应用亮度设置
+    LaunchedEffect(uiState.displaySettings.brightness) {
+        val brightness = uiState.displaySettings.brightness
+        val window = (context as? android.app.Activity)?.window
+        if (window != null) {
+            val layoutParams = window.attributes
+            layoutParams.screenBrightness = if (brightness < 0) {
+                android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            } else {
+                brightness.coerceIn(0.01f, 1f)
+            }
+            window.attributes = layoutParams
+        }
+    }
 
     LaunchedEffect(uiState.isDrawerOpen) {
         if (uiState.isDrawerOpen) drawerState.open() else drawerState.close()
@@ -113,15 +130,17 @@ fun ReaderScreen(
                 ReaderBottomBar(
                     chapterInfo = "${uiState.currentChapterIndex + 1}/${uiState.chapters.size}",
                     onTts = { viewModel.toggleTts() },
-                    isTtsPlaying = uiState.isTtsPlaying
+                    isTtsPlaying = uiState.isTtsPlaying,
+                    onDisplaySettings = { viewModel.toggleDisplaySettings() }
                 )
             }
         ) { padding ->
             val chapters = uiState.chapters
             if (chapters.isNotEmpty()) {
-                ContinuousChapterContent(
-                    chapters = chapters,
-                    modifier = Modifier.padding(padding),
+                Box(modifier = Modifier.padding(padding)) {
+                    ContinuousChapterContent(
+                        chapters = chapters,
+                        displaySettings = uiState.displaySettings,
                     restoreIndex = uiState.restoreParagraphIndex,
                     restoreScrollOffset = uiState.restoreScrollOffset,
                     restoreChapterIndex = uiState.restoreChapterIndex,
@@ -131,7 +150,21 @@ fun ReaderScreen(
                     onScrollProgress = { chapterIndex, paragraphIndex, offset ->
                         viewModel.saveProgress(chapterIndex, paragraphIndex, offset)
                     }
-                )
+                    )
+
+                    // 显示设置面板
+                    if (uiState.showDisplaySettings) {
+                        DisplaySettingsPanel(
+                            settings = uiState.displaySettings,
+                            onFontSizeChange = { viewModel.updateFontSize(it) },
+                            onLineSpacingChange = { viewModel.updateLineSpacing(it) },
+                            onFontFamilyChange = { viewModel.updateFontFamily(it) },
+                            onThemeModeChange = { viewModel.updateThemeMode(it) },
+                            onBrightnessChange = { viewModel.updateBrightness(it) },
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+                }
             } else if (uiState.isLoading) {
                 Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                     Text("加载中...")
@@ -185,7 +218,8 @@ fun ReaderTopBar(
 fun ReaderBottomBar(
     chapterInfo: String,
     onTts: () -> Unit,
-    isTtsPlaying: Boolean
+    isTtsPlaying: Boolean,
+    onDisplaySettings: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier
@@ -205,8 +239,8 @@ fun ReaderBottomBar(
                     tint = if (isTtsPlaying) MaterialTheme.colorScheme.primary else Color.Gray
                 )
             }
-            IconButton(onClick = { /* TODO: 设置 */ }) {
-                Icon(Icons.Default.Settings, contentDescription = "设置", tint = Color.Gray)
+            IconButton(onClick = onDisplaySettings) {
+                Icon(Icons.Default.TextFields, contentDescription = "显示设置", tint = Color.Gray)
             }
         }
     }
@@ -217,6 +251,7 @@ fun ReaderBottomBar(
 fun ContinuousChapterContent(
     chapters: List<com.deepread.data.db.entity.Chapter>,
     modifier: Modifier = Modifier,
+    displaySettings: DisplaySettings = DisplaySettings(),
     restoreIndex: Int = 0,
     restoreScrollOffset: Int = 0,
     restoreChapterIndex: Int = 0,
@@ -340,7 +375,14 @@ fun ContinuousChapterContent(
                                 RichParagraph(
                                     text = contentItem.text,
                                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-                                    firstLineIndent = true
+                                    firstLineIndent = true,
+                                    fontSize = displaySettings.fontSize,
+                                    lineSpacing = displaySettings.lineSpacing,
+                                    fontFamily = when (displaySettings.fontFamily) {
+                                        com.deepread.data.FontFamily.SERIF -> androidx.compose.ui.text.font.FontFamily.Serif
+                                        com.deepread.data.FontFamily.MONOSPACE -> androidx.compose.ui.text.font.FontFamily.Monospace
+                                        else -> androidx.compose.ui.text.font.FontFamily.Default
+                                    }
                                 )
                             }
                         }
@@ -571,7 +613,14 @@ fun parseContentItems(content: String): List<ContentItem> {
 }
 
 @Composable
-fun RichParagraph(text: String, modifier: Modifier = Modifier, firstLineIndent: Boolean = false) {
+fun RichParagraph(
+    text: String,
+    modifier: Modifier = Modifier,
+    firstLineIndent: Boolean = false,
+    fontSize: Int = 18,
+    lineSpacing: Float = 1.8f,
+    fontFamily: androidx.compose.ui.text.font.FontFamily = androidx.compose.ui.text.font.FontFamily.Default
+) {
     val annotatedString = buildAnnotatedString {
         // 首行缩进：加两个全角空格
         if (firstLineIndent) {
@@ -615,8 +664,11 @@ fun RichParagraph(text: String, modifier: Modifier = Modifier, firstLineIndent: 
     Text(
         text = annotatedString,
         modifier = modifier.fillMaxWidth(),
-        style = MaterialTheme.typography.bodyLarge,
-        lineHeight = 28.sp
+        style = MaterialTheme.typography.bodyLarge.copy(
+            fontSize = fontSize.sp,
+            lineHeight = (fontSize * lineSpacing).sp,
+            fontFamily = fontFamily
+        )
     )
 }
 

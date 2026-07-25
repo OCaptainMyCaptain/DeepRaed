@@ -98,4 +98,7 @@ dependencies {
 
     // Charts
     implementation(libs.mpandroidchart)
+
+    // DataStore
+    implementation(libs.datastore.preferences)
 }
