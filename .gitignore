@@ -23,6 +23,7 @@ Thumbs.db
 
 # Logs
 buglogs/
+build_log.txt
 
 # Mimocode
 .mimocode/
