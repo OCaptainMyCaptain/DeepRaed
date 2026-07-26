@@ -102,7 +102,10 @@ class TtsManager(context: Context) {
         paragraphs: List<String>,
         allItemsOffset: Int
     ): List<SentenceMapping> {
-        if (paragraphs.isEmpty()) return emptyList()
+        if (paragraphs.isEmpty()) {
+            Log.w("TtsManager", "buildSentenceMappings: no paragraphs, returning empty")
+            return emptyList()
+        }
 
         val mappings = mutableListOf<SentenceMapping>()
         for ((sentenceIdx, sentence) in sentences.withIndex()) {
@@ -110,6 +113,7 @@ class TtsManager(context: Context) {
             if (trimmedSentence.isBlank()) continue
 
             // 在段落中查找该句子
+            var found = false
             for ((paraIdx, paragraph) in paragraphs.withIndex()) {
                 val paraStart = paragraph.indexOf(trimmedSentence)
                 if (paraStart >= 0) {
@@ -119,11 +123,15 @@ class TtsManager(context: Context) {
                         startOffset = paraStart,
                         endOffset = paraStart + trimmedSentence.length
                     ))
+                    found = true
                     break
                 }
             }
+            if (!found && sentenceIdx < 5) {
+                Log.w("TtsManager", "Sentence $sentenceIdx not found in any paragraph: '${trimmedSentence.take(50)}...'")
+            }
         }
-        Log.d("TtsManager", "Built ${mappings.size} sentence mappings")
+        Log.d("TtsManager", "Built ${mappings.size}/${sentences.size} sentence mappings, offset=$allItemsOffset")
         return mappings
     }
 
