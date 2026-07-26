@@ -200,14 +200,10 @@ class ReaderViewModel @Inject constructor(
         if (state.isPlaying) {
             ttsManager.pause()
         } else {
-            // 检查是否需要重新加载（章节变化或首次加载）
-            val currentChapterIdx = uiState.value.currentChapterIndex
-            val needsReload = state.totalSentences == 0 || _lastTtsChapterIndex != currentChapterIdx
-            if (needsReload) {
-                _lastTtsChapterIndex = currentChapterIdx
-                val startPara = uiState.value.restoreParagraphIndex
-                loadTtsForCurrentChapter(startPara)
-            }
+            // 每次开始朗读都重新加载，确保从当前位置开始
+            _lastTtsChapterIndex = uiState.value.currentChapterIndex
+            val startPara = uiState.value.restoreParagraphIndex
+            loadTtsForCurrentChapter(startPara)
             // 检查是否成功加载了句子
             val newState = ttsManager.state.value
             if (newState.totalSentences > 0) {
