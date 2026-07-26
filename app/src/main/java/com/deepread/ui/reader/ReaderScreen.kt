@@ -424,10 +424,15 @@ fun ContinuousChapterContent(
         }
     }
 
-    // TTS 自动滚动
+    // TTS 自动滚动（只滚动到不可见的段落）
     LaunchedEffect(scrollToItemIndex) {
         if (scrollToItemIndex != null && scrollToItemIndex >= 0 && scrollToItemIndex < allItems.size) {
-            listState.animateScrollToItem(scrollToItemIndex)
+            // 检查目标是否已在可见范围内
+            val firstVisible = listState.firstVisibleItemIndex
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            if (scrollToItemIndex < firstVisible || scrollToItemIndex > lastVisible) {
+                listState.animateScrollToItem(scrollToItemIndex)
+            }
         }
     }
 

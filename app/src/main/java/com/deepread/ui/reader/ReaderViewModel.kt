@@ -53,10 +53,12 @@ class ReaderViewModel @Inject constructor(
         loadBook()
         collectDisplaySettings()
         ttsManager.onChapterFinished = { loadNextChapterForTts() }
-        // 监听句子变化，触发自动滚动
+        // 监听句子变化，触发自动滚动（只在句子索引真正变化时）
+        var lastSentenceIndex = -1
         viewModelScope.launch {
             ttsManager.state.collect { state ->
-                if (state.isPlaying && state.highlightParagraphIndex >= 0) {
+                if (state.isPlaying && state.highlightParagraphIndex >= 0 && state.currentSentenceIndex != lastSentenceIndex) {
+                    lastSentenceIndex = state.currentSentenceIndex
                     _scrollToItem.value = state.highlightParagraphIndex
                 }
             }
