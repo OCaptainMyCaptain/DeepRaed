@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -51,6 +53,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.deepread.data.DisplaySettings
+import com.deepread.tts.TtsState
 import com.deepread.ui.translation.TranslationCard
 import com.deepread.ui.translation.TranslationViewModel
 import kotlinx.coroutines.launch
@@ -96,6 +100,7 @@ fun ReaderScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val translationUiState by translationViewModel.uiState.collectAsState()
+    val ttsState by viewModel.ttsState.collectAsState()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -147,12 +152,54 @@ fun ReaderScreen(
                 )
             },
             bottomBar = {
-                ReaderBottomBar(
-                    chapterInfo = "${uiState.currentChapterIndex + 1}/${uiState.chapters.size}",
-                    onTts = { viewModel.toggleTts() },
-                    isTtsPlaying = uiState.isTtsPlaying,
-                    onDisplaySettings = { viewModel.toggleDisplaySettings() }
-                )
+                Column {
+                    // TTS 控制条（朗读时显示）
+                    if (ttsState.isPlaying || ttsState.isPaused) {
+                        var showTimerDialog by remember { mutableStateOf(false) }
+
+                        TtsControlBar(
+                            ttsState = ttsState,
+                            onPlayPause = { viewModel.toggleTts() },
+                            onStop = { viewModel.stopTts() },
+                            onPrevious = { viewModel.ttsPrevious() },
+                            onNext = { viewModel.ttsNext() },
+                            onSpeedChange = { viewModel.setTtsSpeed(it) },
+                            onTimerClick = { showTimerDialog = true }
+                        )
+
+                        if (showTimerDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showTimerDialog = false },
+                                title = { Text("定时停止") },
+                                text = {
+                                    Column {
+                                        listOf(15, 20, 30, 60).forEach { minutes ->
+                                            TextButton(onClick = {
+                                                viewModel.setTtsTimer(minutes)
+                                                showTimerDialog = false
+                                            }) {
+                                                Text("${minutes} 分钟")
+                                            }
+                                        }
+                                    }
+                                },
+                                confirmButton = {},
+                                dismissButton = {
+                                    TextButton(onClick = { showTimerDialog = false }) {
+                                        Text("取消")
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    ReaderBottomBar(
+                        chapterInfo = "${uiState.currentChapterIndex + 1}/${uiState.chapters.size}",
+                        onTts = { viewModel.toggleTts() },
+                        isTtsPlaying = ttsState.isPlaying,
+                        onDisplaySettings = { viewModel.toggleDisplaySettings() }
+                    )
+                }
             }
         ) { padding ->
             val chapters = uiState.chapters
