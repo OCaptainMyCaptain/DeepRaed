@@ -47,6 +47,9 @@ class ReaderViewModel @Inject constructor(
     private val _scrollToItem = MutableStateFlow<Int?>(null)
     val scrollToItem: StateFlow<Int?> = _scrollToItem.asStateFlow()
 
+    // 当前滚动位置（供 TTS 使用，独立于 restoreParagraphIndex）
+    private var _currentScrollParagraphIndex: Int = 0
+
     private var isNavigating = false
     private var _lastTtsChapterIndex: Int = -1
 
@@ -146,11 +149,8 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun saveProgress(chapterIndex: Int, paragraphIndex: Int, scrollOffset: Int) {
-        // 实时更新 restoreParagraphIndex，供 TTS 使用
-        _uiState.value = _uiState.value.copy(
-            restoreParagraphIndex = paragraphIndex,
-            restoreScrollOffset = scrollOffset
-        )
+        // 更新当前滚动位置（供 TTS 使用）
+        _currentScrollParagraphIndex = paragraphIndex
         viewModelScope.launch {
             readingProgressDao.upsert(
                 ReadingProgress(
@@ -200,10 +200,10 @@ class ReaderViewModel @Inject constructor(
         if (state.isPlaying) {
             ttsManager.pause()
         } else {
-            // 每次开始朗读都重新加载，确保从当前位置开始
-            _lastTtsChapterIndex = uiState.value.currentChapterIndex
-            val startPara = uiState.value.restoreParagraphIndex
-            loadTtsForCurrentChapter(startPara)
+            // 每次开始朗读都重新加载，从当前滚动位置开始
+            val currentChapterIdx = uiState.value.currentChapterIndex
+            _lastTtsChapterIndex = currentChapterIdx
+            loadTtsForCurrentChapter(_currentScrollParagraphIndex)
             // 检查是否成功加载了句子
             val newState = ttsManager.state.value
             if (newState.totalSentences > 0) {
