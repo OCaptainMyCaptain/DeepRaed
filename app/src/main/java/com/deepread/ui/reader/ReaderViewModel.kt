@@ -48,6 +48,7 @@ class ReaderViewModel @Inject constructor(
     val scrollToItem: StateFlow<Int?> = _scrollToItem.asStateFlow()
 
     private var isNavigating = false
+    private var _lastTtsChapterIndex: Int = -1
 
     init {
         loadBook()
@@ -145,6 +146,11 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun saveProgress(chapterIndex: Int, paragraphIndex: Int, scrollOffset: Int) {
+        // 实时更新 restoreParagraphIndex，供 TTS 使用
+        _uiState.value = _uiState.value.copy(
+            restoreParagraphIndex = paragraphIndex,
+            restoreScrollOffset = scrollOffset
+        )
         viewModelScope.launch {
             readingProgressDao.upsert(
                 ReadingProgress(
@@ -194,8 +200,11 @@ class ReaderViewModel @Inject constructor(
         if (state.isPlaying) {
             ttsManager.pause()
         } else {
-            // 如果没有加载句子，先加载当前章节（从当前屏幕位置开始）
-            if (state.totalSentences == 0) {
+            // 检查是否需要重新加载（章节变化或首次加载）
+            val currentChapterIdx = uiState.value.currentChapterIndex
+            val needsReload = state.totalSentences == 0 || _lastTtsChapterIndex != currentChapterIdx
+            if (needsReload) {
+                _lastTtsChapterIndex = currentChapterIdx
                 val startPara = uiState.value.restoreParagraphIndex
                 loadTtsForCurrentChapter(startPara)
             }
