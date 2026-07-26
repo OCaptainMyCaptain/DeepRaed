@@ -26,9 +26,9 @@ data class TtsState(
 
 data class SentenceMapping(
     val sentenceIndex: Int,
-    val allItemsIndex: Int,      // 在 allItems 中的索引
-    val startOffset: Int,        // 段落内起始偏移
-    val endOffset: Int           // 段落内结束偏移
+    val paragraphIndex: Int,  // 在 paragraphs 列表中的索引（非 allItems 索引）
+    val startOffset: Int,     // 段落内起始偏移
+    val endOffset: Int        // 段落内结束偏移
 )
 
 class TtsManager(context: Context) {
@@ -76,22 +76,20 @@ class TtsManager(context: Context) {
      * @param newSentences TTS 句子列表
      * @param startIndex 起始句子索引
      * @param paragraphs 段落文本列表（按 \n\n 分割），用于建立句子→段落映射
-     * @param allItemsOffset allItems 中第一个段落的偏移量（跳过章节标题）
      */
     fun loadSentences(
         newSentences: List<String>,
         startIndex: Int = 0,
-        paragraphs: List<String> = emptyList(),
-        allItemsOffset: Int = 0
+        paragraphs: List<String> = emptyList()
     ) {
         Log.d("TtsManager", "loadSentences: ${newSentences.size} sentences, startIndex=$startIndex, paragraphs=${paragraphs.size}")
         sentences = newSentences
         currentIndex = startIndex.coerceIn(0, maxOf(0, sentences.size - 1))
-        sentenceMappings = buildSentenceMappings(newSentences, paragraphs, allItemsOffset)
+        sentenceMappings = buildSentenceMappings(newSentences, paragraphs)
         _state.value = TtsState(
             totalSentences = sentences.size,
             currentSentenceIndex = currentIndex,
-            highlightParagraphIndex = sentenceMappings.getOrElse(currentIndex) { null }?.allItemsIndex ?: -1,
+            highlightParagraphIndex = sentenceMappings.getOrElse(currentIndex) { null }?.paragraphIndex ?: -1,
             highlightStartOffset = sentenceMappings.getOrElse(currentIndex) { null }?.startOffset ?: -1,
             highlightEndOffset = sentenceMappings.getOrElse(currentIndex) { null }?.endOffset ?: -1
         )
@@ -99,8 +97,7 @@ class TtsManager(context: Context) {
 
     private fun buildSentenceMappings(
         sentences: List<String>,
-        paragraphs: List<String>,
-        allItemsOffset: Int
+        paragraphs: List<String>
     ): List<SentenceMapping> {
         if (paragraphs.isEmpty()) {
             Log.w("TtsManager", "buildSentenceMappings: no paragraphs, returning empty")
@@ -119,7 +116,7 @@ class TtsManager(context: Context) {
                 if (paraStart >= 0) {
                     mappings.add(SentenceMapping(
                         sentenceIndex = sentenceIdx,
-                        allItemsIndex = allItemsOffset + paraIdx,
+                        paragraphIndex = paraIdx,
                         startOffset = paraStart,
                         endOffset = paraStart + trimmedSentence.length
                     ))
@@ -128,10 +125,10 @@ class TtsManager(context: Context) {
                 }
             }
             if (!found && sentenceIdx < 5) {
-                Log.w("TtsManager", "Sentence $sentenceIdx not found in any paragraph: '${trimmedSentence.take(50)}...'")
+                Log.w("TtsManager", "Sentence $sentenceIdx not found: '${trimmedSentence.take(50)}...'")
             }
         }
-        Log.d("TtsManager", "Built ${mappings.size}/${sentences.size} sentence mappings, offset=$allItemsOffset")
+        Log.d("TtsManager", "Built ${mappings.size}/${sentences.size} sentence mappings")
         return mappings
     }
 
@@ -247,7 +244,7 @@ class TtsManager(context: Context) {
             currentSentenceIndex = currentIndex,
             totalSentences = sentences.size,
             currentSentence = sentences.getOrElse(currentIndex) { "" },
-            highlightParagraphIndex = mapping?.allItemsIndex ?: -1,
+            highlightParagraphIndex = mapping?.paragraphIndex ?: -1,
             highlightStartOffset = mapping?.startOffset ?: -1,
             highlightEndOffset = mapping?.endOffset ?: -1
         )

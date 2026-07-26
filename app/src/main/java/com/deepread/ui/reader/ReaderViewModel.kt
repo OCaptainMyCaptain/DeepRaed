@@ -241,27 +241,14 @@ class ReaderViewModel @Inject constructor(
         val sentences = SentenceSplitter.split(content)
         // 按 \n\n 分割段落，用于建立句子→段落映射
         val paragraphs = content.split(Regex("\n{2,}")).filter { it.isNotBlank() }
-        // 计算 allItems 中当前章节内容的起始偏移量
-        // 遍历之前的章节，累加 header(1) + contentItems 数量
-        var allItemsOffset = 0
-        for (i in 0 until _uiState.value.currentChapterIndex) {
-            val prevChapter = _uiState.value.chapters.getOrNull(i)
-            if (prevChapter?.content != null) {
-                val prevParagraphs = prevChapter.content.split(Regex("\n{2,}")).filter { it.isNotBlank() }
-                allItemsOffset += 1 + prevParagraphs.size  // header + paragraphs
-            } else {
-                allItemsOffset += 1  // just header
-            }
-        }
-        allItemsOffset += 1  // 当前章节的 header
         // 估算从当前段落对应的句子开始
         val totalParagraphs = paragraphs.size
         val startIndex = if (totalParagraphs > 0) {
             ((startFromParagraph.toFloat() / totalParagraphs) * sentences.size).toInt()
                 .coerceIn(0, maxOf(0, sentences.size - 1))
         } else 0
-        android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences, startFrom=$startIndex, paragraphs=$totalParagraphs, allItemsOffset=$allItemsOffset")
-        ttsManager.loadSentences(sentences, startIndex, paragraphs, allItemsOffset)
+        android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences, startFrom=$startIndex, paragraphs=$totalParagraphs")
+        ttsManager.loadSentences(sentences, startIndex, paragraphs)
     }
 
     private fun loadNextChapterForTts() {

@@ -222,10 +222,11 @@ fun ReaderScreen(
                         onWordClick = { word ->
                             translationViewModel.showTranslation(word)
                         },
-                        scrollToItemIndex = viewModel.scrollToItem.collectAsState().value,
+                        scrollToParagraphIndex = viewModel.scrollToItem.collectAsState().value,
                         highlightParagraphIndex = ttsState.highlightParagraphIndex,
                         highlightStartOffset = ttsState.highlightStartOffset,
-                        highlightEndOffset = ttsState.highlightEndOffset
+                        highlightEndOffset = ttsState.highlightEndOffset,
+                        chapterContent = uiState.currentChapter?.content
                     )
 
                     // 显示设置面板
@@ -357,10 +358,11 @@ fun ContinuousChapterContent(
     onChapterChanged: (Int) -> Unit = {},
     onScrollProgress: (Int, Int, Int) -> Unit = { _, _, _ -> },
     onWordClick: ((String) -> Unit)? = null,
-    scrollToItemIndex: Int? = null,
+    scrollToParagraphIndex: Int? = null,
     highlightParagraphIndex: Int = -1,
     highlightStartOffset: Int = -1,
-    highlightEndOffset: Int = -1
+    highlightEndOffset: Int = -1,
+    chapterContent: String? = null
 ) {
     val listState = rememberLazyListState()
     val hasRestored = remember { mutableStateOf(false) }
@@ -424,14 +426,36 @@ fun ContinuousChapterContent(
         }
     }
 
+    // 将 paragraphIndex（段落在章节内的索引）转换为 allItemsIndex
+    // 通过匹配段落文本来定位
+    fun paragraphToAllItemsIndex(paragraphIndex: Int): Int {
+        if (paragraphIndex < 0 || chapterContent == null) return -1
+        val paragraphs = chapterContent.split(Regex("\n{2,}")).filter { it.isNotBlank() }
+        val targetParagraph = paragraphs.getOrNull(paragraphIndex) ?: return -1
+        val targetText = targetParagraph.trim().take(50)
+
+        for ((idx, item) in allItems.withIndex()) {
+            if (item is ChapterContentItem.Content && item.item is ContentItem.Text) {
+                val itemText = (item.item as ContentItem.Text).text.trim().take(50)
+                if (itemText == targetText) {
+                    return idx
+                }
+            }
+        }
+        return -1
+    }
+
+    // 转换后的 allItemsIndex
+    val scrollToAllItemsIndex = if (scrollToParagraphIndex != null) paragraphToAllItemsIndex(scrollToParagraphIndex) else null
+    val highlightAllItemsIndex = paragraphToAllItemsIndex(highlightParagraphIndex)
+
     // TTS 自动滚动（只滚动到不可见的段落）
-    LaunchedEffect(scrollToItemIndex) {
-        if (scrollToItemIndex != null && scrollToItemIndex >= 0 && scrollToItemIndex < allItems.size) {
-            // 检查目标是否已在可见范围内
+    LaunchedEffect(scrollToAllItemsIndex) {
+        if (scrollToAllItemsIndex != null && scrollToAllItemsIndex >= 0 && scrollToAllItemsIndex < allItems.size) {
             val firstVisible = listState.firstVisibleItemIndex
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            if (scrollToItemIndex < firstVisible || scrollToItemIndex > lastVisible) {
-                listState.animateScrollToItem(scrollToItemIndex)
+            if (scrollToAllItemsIndex < firstVisible || scrollToAllItemsIndex > lastVisible) {
+                listState.animateScrollToItem(scrollToAllItemsIndex)
             }
         }
     }
@@ -488,7 +512,7 @@ fun ContinuousChapterContent(
                         }
                         is ContentItem.Text -> {
                             if (contentItem.text.isNotBlank()) {
-                                val isHighlighted = index == highlightParagraphIndex
+                                val isHighlighted = index == highlightAllItemsIndex
                                 RichParagraph(
                                     text = contentItem.text,
                                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
