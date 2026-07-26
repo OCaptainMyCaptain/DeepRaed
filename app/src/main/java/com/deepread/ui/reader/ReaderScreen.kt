@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.DrawerValue
@@ -316,11 +317,20 @@ fun ReaderBottomBar(
 
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             IconButton(onClick = onTts) {
-                Icon(
-                    Icons.Default.Settings,
-                    contentDescription = if (isTtsPlaying) "暂停听书" else "开始听书",
-                    tint = if (isTtsPlaying) MaterialTheme.colorScheme.primary else Color.Gray
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = if (isTtsPlaying) "暂停听书" else "开始听书",
+                        tint = if (isTtsPlaying) MaterialTheme.colorScheme.primary else Color.Gray,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "朗读",
+                        fontSize = 12.sp,
+                        color = if (isTtsPlaying) MaterialTheme.colorScheme.primary else Color.Gray,
+                        modifier = Modifier.padding(start = 2.dp)
+                    )
+                }
             }
             IconButton(onClick = onDisplaySettings) {
                 Icon(Icons.Default.TextFields, contentDescription = "显示设置", tint = Color.Gray)
