@@ -165,7 +165,8 @@ fun ReaderScreen(
                             onPrevious = { viewModel.ttsPrevious() },
                             onNext = { viewModel.ttsNext() },
                             onSpeedChange = { viewModel.setTtsSpeed(it) },
-                            onTimerClick = { showTimerDialog = true }
+                            onTimerClick = { showTimerDialog = true },
+                            onClose = { viewModel.stopTts() }
                         )
 
                         if (showTimerDialog) {
@@ -220,7 +221,11 @@ fun ReaderScreen(
                         },
                         onWordClick = { word ->
                             translationViewModel.showTranslation(word)
-                        }
+                        },
+                        scrollToItemIndex = viewModel.scrollToItem.collectAsState().value,
+                        highlightParagraphIndex = ttsState.highlightParagraphIndex,
+                        highlightStartOffset = ttsState.highlightStartOffset,
+                        highlightEndOffset = ttsState.highlightEndOffset
                     )
 
                     // 显示设置面板
@@ -232,6 +237,7 @@ fun ReaderScreen(
                             onFontFamilyChange = { viewModel.updateFontFamily(it) },
                             onThemeModeChange = { viewModel.updateThemeMode(it) },
                             onBrightnessChange = { viewModel.updateBrightness(it) },
+                            onClose = { viewModel.toggleDisplaySettings() },
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }
@@ -350,7 +356,11 @@ fun ContinuousChapterContent(
     restoreChapterIndex: Int = 0,
     onChapterChanged: (Int) -> Unit = {},
     onScrollProgress: (Int, Int, Int) -> Unit = { _, _, _ -> },
-    onWordClick: ((String) -> Unit)? = null
+    onWordClick: ((String) -> Unit)? = null,
+    scrollToItemIndex: Int? = null,
+    highlightParagraphIndex: Int = -1,
+    highlightStartOffset: Int = -1,
+    highlightEndOffset: Int = -1
 ) {
     val listState = rememberLazyListState()
     val hasRestored = remember { mutableStateOf(false) }
@@ -414,12 +424,19 @@ fun ContinuousChapterContent(
         }
     }
 
+    // TTS 自动滚动
+    LaunchedEffect(scrollToItemIndex) {
+        if (scrollToItemIndex != null && scrollToItemIndex >= 0 && scrollToItemIndex < allItems.size) {
+            listState.animateScrollToItem(scrollToItemIndex)
+        }
+    }
+
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
-        itemsIndexed(allItems) { _, item ->
+        itemsIndexed(allItems) { index, item ->
             when (item) {
                 is ChapterContentItem.ChapterHeader -> {
                     if (item.chapterIndex > 0) {
@@ -466,6 +483,7 @@ fun ContinuousChapterContent(
                         }
                         is ContentItem.Text -> {
                             if (contentItem.text.isNotBlank()) {
+                                val isHighlighted = index == highlightParagraphIndex
                                 RichParagraph(
                                     text = contentItem.text,
                                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -477,7 +495,9 @@ fun ContinuousChapterContent(
                                         com.deepread.data.FontFamily.MONOSPACE -> androidx.compose.ui.text.font.FontFamily.Monospace
                                         else -> androidx.compose.ui.text.font.FontFamily.Default
                                     },
-                                    onWordClick = onWordClick
+                                    onWordClick = onWordClick,
+                                    highlightStart = if (isHighlighted) highlightStartOffset else -1,
+                                    highlightEnd = if (isHighlighted) highlightEndOffset else -1
                                 )
                             }
                         }
@@ -721,7 +741,9 @@ fun RichParagraph(
     fontSize: Int = 18,
     lineSpacing: Float = 1.8f,
     fontFamily: androidx.compose.ui.text.font.FontFamily = androidx.compose.ui.text.font.FontFamily.Default,
-    onWordClick: ((String) -> Unit)? = null
+    onWordClick: ((String) -> Unit)? = null,
+    highlightStart: Int = -1,
+    highlightEnd: Int = -1
 ) {
     // Selection state
     val selectionState = remember { mutableStateOf<TextSelection?>(value = null) }
@@ -733,6 +755,7 @@ fun RichParagraph(
         if (firstLineIndent) {
             append("\u3000\u3000")
         }
+        val indentOffset = if (firstLineIndent) 2 else 0
         val tokenRegex = Regex("[a-zA-Z']+")
         var lastEnd = 0
         for (match in tokenRegex.findAll(text)) {
@@ -751,6 +774,15 @@ fun RichParagraph(
         }
         if (lastEnd < text.length) {
             appendRichText(text.substring(lastEnd))
+        }
+
+        // TTS 高亮：对高亮范围添加背景色
+        if (highlightStart >= 0 && highlightEnd > highlightStart) {
+            addStyle(
+                SpanStyle(background = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                highlightStart + indentOffset,
+                highlightEnd + indentOffset
+            )
         }
     }
 

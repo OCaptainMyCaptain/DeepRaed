@@ -43,12 +43,24 @@ class ReaderViewModel @Inject constructor(
 
     val ttsState: StateFlow<TtsState> = ttsManager.state
 
+    // 自动滚动目标
+    private val _scrollToItem = MutableStateFlow<Int?>(null)
+    val scrollToItem: StateFlow<Int?> = _scrollToItem.asStateFlow()
+
     private var isNavigating = false
 
     init {
         loadBook()
         collectDisplaySettings()
         ttsManager.onChapterFinished = { loadNextChapterForTts() }
+        // 监听句子变化，触发自动滚动
+        viewModelScope.launch {
+            ttsManager.state.collect { state ->
+                if (state.isPlaying && state.highlightParagraphIndex >= 0) {
+                    _scrollToItem.value = state.highlightParagraphIndex
+                }
+            }
+        }
     }
 
     private fun loadBook() {
@@ -225,14 +237,18 @@ class ReaderViewModel @Inject constructor(
             return
         }
         val sentences = SentenceSplitter.split(content)
+        // 按 \n\n 分割段落，用于建立句子→段落映射
+        val paragraphs = content.split(Regex("\n{2,}")).filter { it.isNotBlank() }
+        // allItems 中段落的偏移量：章节标题占 1 个位置
+        val allItemsOffset = 1  // ChapterHeader 占一个位置
         // 估算从当前段落对应的句子开始
-        val totalParagraphs = content.split(Regex("\n{2,}")).size
+        val totalParagraphs = paragraphs.size
         val startIndex = if (totalParagraphs > 0) {
             ((startFromParagraph.toFloat() / totalParagraphs) * sentences.size).toInt()
                 .coerceIn(0, maxOf(0, sentences.size - 1))
         } else 0
-        android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences, startFrom=$startIndex (paragraph $startFromParagraph)")
-        ttsManager.loadSentences(sentences, startIndex)
+        android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences, startFrom=$startIndex (paragraph $startFromParagraph), paragraphs=$totalParagraphs")
+        ttsManager.loadSentences(sentences, startIndex, paragraphs, allItemsOffset)
     }
 
     private fun loadNextChapterForTts() {
