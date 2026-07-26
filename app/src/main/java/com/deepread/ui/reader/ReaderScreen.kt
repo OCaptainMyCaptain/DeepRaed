@@ -4,6 +4,8 @@ import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,7 +22,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -52,19 +58,31 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.deepread.data.DisplaySettings
+import com.deepread.ui.translation.TranslationCard
+import com.deepread.ui.translation.TranslationViewModel
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -73,9 +91,11 @@ import java.io.File
 fun ReaderScreen(
     bookId: Long,
     onBack: () -> Unit,
-    viewModel: ReaderViewModel = hiltViewModel()
+    viewModel: ReaderViewModel = hiltViewModel(),
+    translationViewModel: TranslationViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val translationUiState by translationViewModel.uiState.collectAsState()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -141,15 +161,18 @@ fun ReaderScreen(
                     ContinuousChapterContent(
                         chapters = chapters,
                         displaySettings = uiState.displaySettings,
-                    restoreIndex = uiState.restoreParagraphIndex,
-                    restoreScrollOffset = uiState.restoreScrollOffset,
-                    restoreChapterIndex = uiState.restoreChapterIndex,
-                    onChapterChanged = { chapterIndex ->
-                        viewModel.updateCurrentChapter(chapterIndex)
-                    },
-                    onScrollProgress = { chapterIndex, paragraphIndex, offset ->
-                        viewModel.saveProgress(chapterIndex, paragraphIndex, offset)
-                    }
+                        restoreIndex = uiState.restoreParagraphIndex,
+                        restoreScrollOffset = uiState.restoreScrollOffset,
+                        restoreChapterIndex = uiState.restoreChapterIndex,
+                        onChapterChanged = { chapterIndex ->
+                            viewModel.updateCurrentChapter(chapterIndex)
+                        },
+                        onScrollProgress = { chapterIndex, paragraphIndex, offset ->
+                            viewModel.saveProgress(chapterIndex, paragraphIndex, offset)
+                        },
+                        onWordClick = { word ->
+                            translationViewModel.showTranslation(word)
+                        }
                     )
 
                     // 显示设置面板
@@ -162,6 +185,19 @@ fun ReaderScreen(
                             onThemeModeChange = { viewModel.updateThemeMode(it) },
                             onBrightnessChange = { viewModel.updateBrightness(it) },
                             modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
+
+                    // 翻译卡片
+                    if (translationUiState.showCard) {
+                        TranslationCard(
+                            word = translationUiState.selectedText,
+                            dictResult = translationUiState.dictResult,
+                            translationResult = translationUiState.translationResult,
+                            selectedEngine = translationUiState.selectedEngine,
+                            onEngineSwitch = { translationViewModel.switchEngine(it) },
+                            onSpeak = { translationViewModel.speak(it) },
+                            onDismiss = { translationViewModel.dismiss() }
                         )
                     }
                 }
@@ -256,7 +292,8 @@ fun ContinuousChapterContent(
     restoreScrollOffset: Int = 0,
     restoreChapterIndex: Int = 0,
     onChapterChanged: (Int) -> Unit = {},
-    onScrollProgress: (Int, Int, Int) -> Unit = { _, _, _ -> }
+    onScrollProgress: (Int, Int, Int) -> Unit = { _, _, _ -> },
+    onWordClick: ((String) -> Unit)? = null
 ) {
     val listState = rememberLazyListState()
     val hasRestored = remember { mutableStateOf(false) }
@@ -382,7 +419,8 @@ fun ContinuousChapterContent(
                                         com.deepread.data.FontFamily.SERIF -> androidx.compose.ui.text.font.FontFamily.Serif
                                         com.deepread.data.FontFamily.MONOSPACE -> androidx.compose.ui.text.font.FontFamily.Monospace
                                         else -> androidx.compose.ui.text.font.FontFamily.Default
-                                    }
+                                    },
+                                    onWordClick = onWordClick
                                 )
                             }
                         }
@@ -612,6 +650,12 @@ fun parseContentItems(content: String): List<ContentItem> {
     return items
 }
 
+data class TextSelection(
+    val start: Int = 0,
+    val end: Int = 0,
+    val selectedText: String = ""
+)
+
 @Composable
 fun RichParagraph(
     text: String,
@@ -619,57 +663,316 @@ fun RichParagraph(
     firstLineIndent: Boolean = false,
     fontSize: Int = 18,
     lineSpacing: Float = 1.8f,
-    fontFamily: androidx.compose.ui.text.font.FontFamily = androidx.compose.ui.text.font.FontFamily.Default
+    fontFamily: androidx.compose.ui.text.font.FontFamily = androidx.compose.ui.text.font.FontFamily.Default,
+    onWordClick: ((String) -> Unit)? = null
 ) {
+    // Selection state
+    val selectionState = remember { mutableStateOf<TextSelection?>(value = null) }
+    val textLayoutResultState = remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(value = null) }
+    val selection = selectionState.value
+    val textLayoutResult = textLayoutResultState.value
+
     val annotatedString = buildAnnotatedString {
-        // 首行缩进：加两个全角空格
         if (firstLineIndent) {
             append("\u3000\u3000")
         }
-        var i = 0
-        while (i < text.length) {
-            when {
-                text.startsWith("**", i) -> {
-                    val end = text.indexOf("**", i + 2)
-                    if (end > 0) {
-                        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
-                            append(text.substring(i + 2, end))
-                        }
-                        i = end + 2
-                    } else {
-                        append(text[i])
-                        i++
-                    }
-                }
-                text.startsWith("*", i) && !text.startsWith("**", i) -> {
-                    val end = text.indexOf("*", i + 1)
-                    if (end > 0) {
-                        withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
-                            append(text.substring(i + 1, end))
-                        }
-                        i = end + 1
-                    } else {
-                        append(text[i])
-                        i++
-                    }
-                }
-                else -> {
-                    append(text[i])
-                    i++
-                }
+        val tokenRegex = Regex("[a-zA-Z']+")
+        var lastEnd = 0
+        for (match in tokenRegex.findAll(text)) {
+            if (match.range.first > lastEnd) {
+                appendRichText(text.substring(lastEnd, match.range.first))
             }
+            val word = match.value
+            if (onWordClick != null) {
+                pushStringAnnotation(tag = "WORD", annotation = word)
+            }
+            append(word)
+            if (onWordClick != null) {
+                pop()
+            }
+            lastEnd = match.range.last + 1
+        }
+        if (lastEnd < text.length) {
+            appendRichText(text.substring(lastEnd))
         }
     }
 
-    Text(
-        text = annotatedString,
-        modifier = modifier.fillMaxWidth(),
-        style = MaterialTheme.typography.bodyLarge.copy(
-            fontSize = fontSize.sp,
-            lineHeight = (fontSize * lineSpacing).sp,
-            fontFamily = fontFamily
-        )
+    val textStyle = MaterialTheme.typography.bodyLarge.copy(
+        fontSize = fontSize.sp,
+        lineHeight = (fontSize * lineSpacing).sp,
+        fontFamily = fontFamily
     )
+
+    if (onWordClick != null) {
+        val textMeasurer = rememberTextMeasurer()
+        val sel = selection
+        val currentLayout = textLayoutResult
+
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .pointerInput(annotatedString) {
+                    detectTapGestures(
+                        onLongPress = { offset ->
+                            val lr = textMeasurer.measure(
+                                text = annotatedString,
+                                style = textStyle,
+                                constraints = androidx.compose.ui.unit.Constraints.fixed(
+                                    width = this@pointerInput.size.width,
+                                    height = this@pointerInput.size.height
+                                )
+                            )
+                            textLayoutResultState.value = lr
+                            val wordOffset = lr.getOffsetForPosition(offset)
+                            // Find word boundaries
+                            val annotations = annotatedString.getStringAnnotations(
+                                tag = "WORD", start = 0, end = annotatedString.length
+                            )
+                            val wordAnn = annotations.find {
+                                wordOffset >= it.start && wordOffset <= it.end
+                            }
+                            if (wordAnn != null) {
+                                selectionState.value = TextSelection(
+                                    start = wordAnn.start,
+                                    end = wordAnn.end,
+                                    selectedText = wordAnn.item
+                                )
+                            }
+                        }
+                    )
+                }
+        ) {
+            // Render text with selection highlight
+            if (sel != null && currentLayout != null) {
+                val highlightedString = buildAnnotatedString {
+                    append(annotatedString)
+                    addStyle(
+                        SpanStyle(background = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                        sel.start, sel.end
+                    )
+                }
+
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val selLine = currentLayout.getLineForOffset(sel.start)
+                val selLineTop = currentLayout.getLineTop(selLine)
+                val selLineBottom = currentLayout.getLineBottom(selLine)
+
+                // End selection line (may be different line for cross-line selection)
+                val endLine = currentLayout.getLineForOffset(sel.end)
+                val endLineTop = currentLayout.getLineTop(endLine)
+                val endLineBottom = currentLayout.getLineBottom(endLine)
+
+                // Selection boundary positions (in px)
+                val startPx = currentLayout.getHorizontalPosition(sel.start, true)
+                val endPx = currentLayout.getHorizontalPosition(sel.end, true)
+
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    // Text with highlight
+                    Text(text = highlightedString, style = textStyle)
+
+                    // Left drag handle — controls selection START
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(x = (startPx - 7).toInt(), y = (selLineTop - 12).toInt())
+                            }
+                            .size(width = 14.dp, height = 28.dp)
+                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 14.dp, bottomEnd = 14.dp))
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, _ ->
+                                    change.consume()
+                                    val curSel = selectionState.value ?: return@detectDragGestures
+                                    val lr = textLayoutResultState.value ?: return@detectDragGestures
+                                    // Read LATEST positions from current layout
+                                    val curStartPx = lr.getHorizontalPosition(curSel.start, true)
+                                    val curLineTop = lr.getLineTop(lr.getLineForOffset(curSel.start))
+                                    val textPos = Offset(
+                                        change.position.x + curStartPx - 7,
+                                        change.position.y + curLineTop - 12
+                                    )
+                                    val newOffset = lr.getOffsetForPosition(textPos)
+                                    val annotations = annotatedString.getStringAnnotations(tag = "WORD", start = 0, end = annotatedString.length)
+                                    // Left handle: find nearest word start to the LEFT of finger (expand left)
+                                    // or to the RIGHT of current start but before sel.end (shrink from left)
+                                    val candidates = annotations.filter {
+                                        it.start < curSel.end && it.start != curSel.start
+                                    }
+                                    val nearest = candidates.minByOrNull { kotlin.math.abs(it.start - newOffset) }
+                                    if (nearest != null) {
+                                        selectionState.value = curSel.copy(
+                                            start = nearest.start,
+                                            selectedText = annotatedString.substring(nearest.start, curSel.end)
+                                        )
+                                    }
+                                }
+                            }
+                    )
+
+                    // Right drag handle — controls selection END
+                    Box(
+                        modifier = Modifier
+                            .offset {
+                                IntOffset(x = (endPx - 7).toInt(), y = (endLineTop - 12).toInt())
+                            }
+                            .size(width = 14.dp, height = 28.dp)
+                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 5.dp, bottomEnd = 5.dp))
+                            .pointerInput(Unit) {
+                                detectDragGestures { change, _ ->
+                                    change.consume()
+                                    val curSel = selectionState.value ?: return@detectDragGestures
+                                    val lr = textLayoutResultState.value ?: return@detectDragGestures
+                                    val curEndPx = lr.getHorizontalPosition(curSel.end, true)
+                                    val curLineTop = lr.getLineTop(lr.getLineForOffset(curSel.end))
+                                    val textPos = Offset(
+                                        change.position.x + curEndPx - 7,
+                                        change.position.y + curLineTop - 12
+                                    )
+                                    val newOffset = lr.getOffsetForPosition(textPos)
+                                    val annotations = annotatedString.getStringAnnotations(tag = "WORD", start = 0, end = annotatedString.length)
+                                    // Right handle: find nearest word end to the RIGHT of finger (expand right)
+                                    // or to the LEFT of current end but after sel.start (shrink from right)
+                                    val candidates = annotations.filter {
+                                        it.end > curSel.start && it.end != curSel.end
+                                    }
+                                    val nearest = candidates.minByOrNull { kotlin.math.abs(it.end - newOffset) }
+                                    if (nearest != null) {
+                                        selectionState.value = curSel.copy(
+                                            end = nearest.end,
+                                            selectedText = annotatedString.substring(curSel.start, nearest.end)
+                                        )
+                                    }
+                                }
+                            }
+                    )
+
+                    // Selection boundary lines
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(x = startPx.toInt(), y = selLineTop.toInt()) }
+                            .width(2.dp)
+                            .height(with(density) { (selLineBottom - selLineTop).toDp() })
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(x = (endPx - 2).toInt(), y = endLineTop.toInt()) }
+                            .width(2.dp)
+                            .height(with(density) { (endLineBottom - endLineTop).toDp() })
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    // Floating toolbar — Popup floats above all layers
+                    val barCenterX = ((startPx + endPx) / 2).toInt()
+                    val fullSelTop = minOf(selLineTop, endLineTop)
+                    val fullSelBottom = maxOf(selLineBottom, endLineBottom)
+                    val toolbarHeightPx = with(density) { 44.dp.toPx() }
+                    val gapPx = with(density) { 8.dp.toPx() }
+
+                    val barY = if (fullSelTop > toolbarHeightPx + gapPx * 2) {
+                        (fullSelTop - toolbarHeightPx - gapPx).toInt()
+                    } else {
+                        (fullSelBottom + gapPx).toInt()
+                    }
+
+                    Popup(
+                        alignment = Alignment.TopStart,
+                        offset = IntOffset(barCenterX, barY),
+                        onDismissRequest = null,
+                        properties = PopupProperties(focusable = false)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .shadow(4.dp, RoundedCornerShape(20.dp))
+                                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    onWordClick(sel.selectedText)
+                                    selectionState.value = null
+                                },
+                                modifier = Modifier.height(36.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                contentPadding = ButtonDefaults.TextButtonContentPadding
+                            ) {
+                                Text("翻译", fontSize = 13.sp, color = Color.White)
+                            }
+                            Button(
+                                onClick = {
+                                    val lineStart = currentLayout.getLineStart(selLine)
+                                    val lineEnd = currentLayout.getLineEnd(selLine, visibleEnd = true)
+                                    val sentence = annotatedString.substring(lineStart, lineEnd).trim()
+                                    onWordClick(sentence)
+                                    selectionState.value = null
+                                },
+                                modifier = Modifier.height(36.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                contentPadding = ButtonDefaults.TextButtonContentPadding
+                            ) {
+                                Text("选句", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Button(
+                                onClick = { selectionState.value = null },
+                                modifier = Modifier.height(36.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                contentPadding = ButtonDefaults.TextButtonContentPadding
+                            ) {
+                                Text("取消", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = annotatedString,
+                    style = textStyle
+                )
+            }
+        }
+    } else {
+        Text(
+            text = annotatedString,
+            modifier = modifier.fillMaxWidth(),
+            style = textStyle
+        )
+    }
+}
+
+// Helper: append text with bold/italic support (no word annotation)
+private fun AnnotatedString.Builder.appendRichText(text: String) {
+    var i = 0
+    while (i < text.length) {
+        when {
+            text.startsWith("**", i) -> {
+                val end = text.indexOf("**", i + 2)
+                if (end > 0) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                        append(text.substring(i + 2, end))
+                    }
+                    i = end + 2
+                } else {
+                    append(text[i]); i++
+                }
+            }
+            text.startsWith("*", i) && !text.startsWith("**", i) -> {
+                val end = text.indexOf("*", i + 1)
+                if (end > 0) {
+                    withStyle(SpanStyle(fontStyle = FontStyle.Italic)) {
+                        append(text.substring(i + 1, end))
+                    }
+                    i = end + 1
+                } else {
+                    append(text[i]); i++
+                }
+            }
+            else -> {
+                append(text[i]); i++
+            }
+        }
+    }
 }
 
 @Composable
