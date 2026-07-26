@@ -184,7 +184,11 @@ class ReaderViewModel @Inject constructor(
             if (state.totalSentences == 0) {
                 loadTtsForCurrentChapter()
             }
-            ttsManager.play()
+            // 检查是否成功加载了句子
+            val newState = ttsManager.state.value
+            if (newState.totalSentences > 0) {
+                ttsManager.play()
+            }
         }
     }
 
@@ -209,9 +213,18 @@ class ReaderViewModel @Inject constructor(
     }
 
     private fun loadTtsForCurrentChapter() {
-        val chapter = _uiState.value.currentChapter ?: return
-        val content = chapter.content ?: return
+        val chapter = _uiState.value.currentChapter
+        if (chapter == null) {
+            android.util.Log.w("ReaderVM", "loadTts: currentChapter is null")
+            return
+        }
+        val content = chapter.content
+        if (content == null) {
+            android.util.Log.w("ReaderVM", "loadTts: chapter content is null")
+            return
+        }
         val sentences = SentenceSplitter.split(content)
+        android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences from chapter '${chapter.title}'")
         ttsManager.loadSentences(sentences)
     }
 

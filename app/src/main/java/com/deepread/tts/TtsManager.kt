@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,29 +37,39 @@ class TtsManager(context: Context) {
 
     init {
         tts = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                ttsReady = true
+            ttsReady = status == TextToSpeech.SUCCESS
+            Log.d("TtsManager", "TTS init status: $status, ready: $ttsReady")
+            if (ttsReady) {
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onDone(utteranceId: String?) {
+                        Log.d("TtsManager", "Utterance done: $utteranceId")
                         playNext()
                     }
                     override fun onError(utteranceId: String?) {
+                        Log.e("TtsManager", "Utterance error: $utteranceId")
                         playNext()
                     }
-                    override fun onStart(utteranceId: String?) {}
+                    override fun onStart(utteranceId: String?) {
+                        Log.d("TtsManager", "Utterance start: $utteranceId")
+                    }
                 })
             }
         }
     }
 
     fun loadSentences(newSentences: List<String>) {
+        Log.d("TtsManager", "loadSentences: ${newSentences.size} sentences")
         sentences = newSentences
         currentIndex = 0
         _state.value = TtsState(totalSentences = sentences.size)
     }
 
     fun play() {
-        if (!ttsReady || sentences.isEmpty()) return
+        Log.d("TtsManager", "play() called, ttsReady=$ttsReady, sentences=${sentences.size}, currentIndex=$currentIndex")
+        if (!ttsReady || sentences.isEmpty()) {
+            Log.w("TtsManager", "play() aborted: ttsReady=$ttsReady, sentences=${sentences.size}")
+            return
+        }
         _state.value = _state.value.copy(isPlaying = true, isPaused = false)
         speakCurrent()
     }
