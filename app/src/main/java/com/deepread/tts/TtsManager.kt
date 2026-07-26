@@ -95,6 +95,8 @@ class TtsManager(context: Context) {
         )
     }
 
+    fun getSentenceMappings(): List<SentenceMapping> = sentenceMappings
+
     private fun buildSentenceMappings(
         sentences: List<String>,
         paragraphs: List<String>

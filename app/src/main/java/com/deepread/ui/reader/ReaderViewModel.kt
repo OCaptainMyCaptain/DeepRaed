@@ -241,13 +241,19 @@ class ReaderViewModel @Inject constructor(
         val sentences = SentenceSplitter.split(content)
         // 按 \n\n 分割段落，用于建立句子→段落映射
         val paragraphs = content.split(Regex("\n{2,}")).filter { it.isNotBlank() }
-        // 估算从当前段落对应的句子开始
-        val totalParagraphs = paragraphs.size
-        val startIndex = if (totalParagraphs > 0) {
-            ((startFromParagraph.toFloat() / totalParagraphs) * sentences.size).toInt()
-                .coerceIn(0, maxOf(0, sentences.size - 1))
+
+        // 先加载句子和段落，建立映射
+        ttsManager.loadSentences(sentences, 0, paragraphs)
+
+        // 通过映射找到当前段落对应的句子起始索引
+        val mappings = ttsManager.getSentenceMappings()
+        val startIndex = if (startFromParagraph > 0 && mappings.isNotEmpty()) {
+            // 找到第一个属于 startFromParagraph 或之后段落的句子
+            val firstMatching = mappings.indexOfFirst { it.paragraphIndex >= startFromParagraph }
+            if (firstMatching >= 0) firstMatching else 0
         } else 0
-        android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences, startFrom=$startIndex, paragraphs=$totalParagraphs")
+
+        android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences, startFrom=$startIndex (paragraph $startFromParagraph)")
         ttsManager.loadSentences(sentences, startIndex, paragraphs)
     }
 

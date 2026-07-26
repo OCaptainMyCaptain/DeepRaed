@@ -226,7 +226,8 @@ fun ReaderScreen(
                         highlightParagraphIndex = ttsState.highlightParagraphIndex,
                         highlightStartOffset = ttsState.highlightStartOffset,
                         highlightEndOffset = ttsState.highlightEndOffset,
-                        chapterContent = uiState.currentChapter?.content
+                        chapterContent = uiState.currentChapter?.content,
+                        showTtsControlBar = ttsState.isPlaying || ttsState.isPaused
                     )
 
                     // 显示设置面板
@@ -362,7 +363,8 @@ fun ContinuousChapterContent(
     highlightParagraphIndex: Int = -1,
     highlightStartOffset: Int = -1,
     highlightEndOffset: Int = -1,
-    chapterContent: String? = null
+    chapterContent: String? = null,
+    showTtsControlBar: Boolean = false
 ) {
     val listState = rememberLazyListState()
     val hasRestored = remember { mutableStateOf(false) }
@@ -534,7 +536,9 @@ fun ContinuousChapterContent(
                 }
             }
         }
-        item { Spacer(modifier = Modifier.height(80.dp)) }
+        // 底部间距：基础80dp + TTS控制条高度（约120dp）
+        val bottomPadding = if (showTtsControlBar) 200.dp else 80.dp
+        item { Spacer(modifier = Modifier.height(bottomPadding)) }
     }
 }
 
