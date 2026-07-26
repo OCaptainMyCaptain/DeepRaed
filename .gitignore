@@ -30,3 +30,10 @@ build_log.txt
 
 # Node (if any)
 node_modules/
+
+# Kotlin
+.kotlin/
+
+# Resources (database scripts, not part of app)
+resources/
+scripts/
