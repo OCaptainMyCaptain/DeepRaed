@@ -28,6 +28,8 @@ class TtsManager(context: Context) {
     private var currentIndex = 0
     private var timerHandler: Handler? = null
     private var timerRunnable: Runnable? = null
+    private var fallbackHandler: Handler? = null
+    private var fallbackRunnable: Runnable? = null
 
     private val _state = MutableStateFlow(TtsState())
     val state: StateFlow<TtsState> = _state.asStateFlow()
@@ -43,11 +45,12 @@ class TtsManager(context: Context) {
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onDone(utteranceId: String?) {
                         Log.d("TtsManager", "Utterance done: $utteranceId")
-                        playNext()
+                        // Ensure main thread
+                        Handler(Looper.getMainLooper()).post { playNext() }
                     }
                     override fun onError(utteranceId: String?) {
                         Log.e("TtsManager", "Utterance error: $utteranceId")
-                        playNext()
+                        Handler(Looper.getMainLooper()).post { playNext() }
                     }
                     override fun onStart(utteranceId: String?) {
                         Log.d("TtsManager", "Utterance start: $utteranceId")
@@ -57,11 +60,11 @@ class TtsManager(context: Context) {
         }
     }
 
-    fun loadSentences(newSentences: List<String>) {
-        Log.d("TtsManager", "loadSentences: ${newSentences.size} sentences")
+    fun loadSentences(newSentences: List<String>, startIndex: Int = 0) {
+        Log.d("TtsManager", "loadSentences: ${newSentences.size} sentences, startIndex=$startIndex")
         sentences = newSentences
-        currentIndex = 0
-        _state.value = TtsState(totalSentences = sentences.size)
+        currentIndex = startIndex.coerceIn(0, maxOf(0, sentences.size - 1))
+        _state.value = TtsState(totalSentences = sentences.size, currentSentenceIndex = currentIndex)
     }
 
     fun play() {
@@ -82,6 +85,7 @@ class TtsManager(context: Context) {
     fun stop() {
         tts?.stop()
         stopTimer()
+        cancelFallback()
         currentIndex = 0
         _state.value = TtsState(totalSentences = sentences.size)
     }
@@ -134,12 +138,30 @@ class TtsManager(context: Context) {
             return
         }
         val sentence = sentences[currentIndex]
+        Log.d("TtsManager", "speakCurrent: [$currentIndex/${sentences.size}] ${sentence.take(50)}...")
         tts?.setSpeechRate(_state.value.speed)
         tts?.speak(sentence, TextToSpeech.QUEUE_FLUSH, null, "sentence_$currentIndex")
         updateState()
+
+        // 兜底：如果 onDone 回调未触发，预估句子时长后自动下一局
+        cancelFallback()
+        val estimatedMs = ((sentence.length * 200L) / _state.value.speed.toDouble()).toLong().coerceIn(2000L, 30000L)
+        fallbackHandler = Handler(Looper.getMainLooper())
+        fallbackRunnable = Runnable {
+            Log.d("TtsManager", "Fallback: onDone not received, forcing next sentence")
+            playNext()
+        }
+        fallbackHandler?.postDelayed(fallbackRunnable!!, estimatedMs)
+    }
+
+    private fun cancelFallback() {
+        fallbackRunnable?.let { fallbackHandler?.removeCallbacks(it) }
+        fallbackHandler = null
+        fallbackRunnable = null
     }
 
     private fun playNext() {
+        cancelFallback()
         if (!_state.value.isPlaying) return
         currentIndex++
         if (currentIndex < sentences.size) {

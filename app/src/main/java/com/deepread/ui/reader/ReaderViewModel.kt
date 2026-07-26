@@ -180,9 +180,10 @@ class ReaderViewModel @Inject constructor(
         if (state.isPlaying) {
             ttsManager.pause()
         } else {
-            // 如果没有加载句子，先加载当前章节
+            // 如果没有加载句子，先加载当前章节（从当前屏幕位置开始）
             if (state.totalSentences == 0) {
-                loadTtsForCurrentChapter()
+                val startPara = uiState.value.restoreParagraphIndex
+                loadTtsForCurrentChapter(startPara)
             }
             // 检查是否成功加载了句子
             val newState = ttsManager.state.value
@@ -212,7 +213,7 @@ class ReaderViewModel @Inject constructor(
         ttsManager.startTimer(minutes)
     }
 
-    private fun loadTtsForCurrentChapter() {
+    private fun loadTtsForCurrentChapter(startFromParagraph: Int = 0) {
         val chapter = _uiState.value.currentChapter
         if (chapter == null) {
             android.util.Log.w("ReaderVM", "loadTts: currentChapter is null")
@@ -224,8 +225,14 @@ class ReaderViewModel @Inject constructor(
             return
         }
         val sentences = SentenceSplitter.split(content)
-        android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences from chapter '${chapter.title}'")
-        ttsManager.loadSentences(sentences)
+        // 估算从当前段落对应的句子开始
+        val totalParagraphs = content.split(Regex("\n{2,}")).size
+        val startIndex = if (totalParagraphs > 0) {
+            ((startFromParagraph.toFloat() / totalParagraphs) * sentences.size).toInt()
+                .coerceIn(0, maxOf(0, sentences.size - 1))
+        } else 0
+        android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences, startFrom=$startIndex (paragraph $startFromParagraph)")
+        ttsManager.loadSentences(sentences, startIndex)
     }
 
     private fun loadNextChapterForTts() {
