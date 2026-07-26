@@ -39,7 +39,7 @@ class DisplaySettingsRepository(private val context: Context) {
             fontSize = prefs[KEY_FONT_SIZE] ?: 18,
             lineSpacing = prefs[KEY_LINE_SPACING] ?: 1.8f,
             fontFamily = try { FontFamily.valueOf(prefs[KEY_FONT_FAMILY] ?: "SYSTEM") } catch (_: Exception) { FontFamily.SYSTEM },
-            themeMode = try { ThemeMode.valueOf(prefs[KEY_THEME_MODE] ?: "SYSTEM") } catch (_: Exception) { ThemeMode.SYSTEM },
+            themeMode = try { ThemeMode.valueOf(prefs[KEY_THEME_MODE] ?: "SEPIA") } catch (_: Exception) { ThemeMode.SEPIA },
             brightness = prefs[KEY_BRIGHTNESS] ?: -1f
         )
     }

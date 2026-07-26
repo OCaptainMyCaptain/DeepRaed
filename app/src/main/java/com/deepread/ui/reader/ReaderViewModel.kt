@@ -14,7 +14,11 @@ import com.deepread.data.db.entity.Book
 import com.deepread.data.db.entity.Chapter
 import com.deepread.data.db.entity.ReadingProgress
 import com.deepread.domain.repository.BookRepository
+import com.deepread.tts.TtsManager
+import com.deepread.tts.TtsState
+import com.deepread.util.SentenceSplitter
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,7 +32,8 @@ class ReaderViewModel @Inject constructor(
     private val bookRepository: BookRepository,
     private val chapterDao: ChapterDao,
     private val readingProgressDao: ReadingProgressDao,
-    private val displaySettingsRepository: DisplaySettingsRepository
+    private val displaySettingsRepository: DisplaySettingsRepository,
+    private val ttsManager: TtsManager
 ) : AndroidViewModel(application) {
 
     private val bookId: Long = savedStateHandle["bookId"] ?: 0L
@@ -36,11 +41,14 @@ class ReaderViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(ReaderUiState())
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
+    val ttsState: StateFlow<TtsState> = ttsManager.state
+
     private var isNavigating = false
 
     init {
         loadBook()
         collectDisplaySettings()
+        ttsManager.onChapterFinished = { loadNextChapterForTts() }
     }
 
     private fun loadBook() {
@@ -168,7 +176,80 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun toggleTts() {
-        _uiState.value = _uiState.value.copy(isTtsPlaying = !_uiState.value.isTtsPlaying)
+        val state = ttsManager.state.value
+        if (state.isPlaying) {
+            ttsManager.pause()
+        } else {
+            // 如果没有加载句子，先加载当前章节（从当前屏幕位置开始）
+            if (state.totalSentences == 0) {
+                val startPara = uiState.value.restoreParagraphIndex
+                loadTtsForCurrentChapter(startPara)
+            }
+            // 检查是否成功加载了句子
+            val newState = ttsManager.state.value
+            if (newState.totalSentences > 0) {
+                ttsManager.play()
+            }
+        }
+    }
+
+    fun stopTts() {
+        ttsManager.stop()
+    }
+
+    fun ttsNext() {
+        ttsManager.nextSentence()
+    }
+
+    fun ttsPrevious() {
+        ttsManager.previousSentence()
+    }
+
+    fun setTtsSpeed(speed: Float) {
+        ttsManager.setSpeed(speed)
+    }
+
+    fun setTtsTimer(minutes: Int) {
+        ttsManager.startTimer(minutes)
+    }
+
+    private fun loadTtsForCurrentChapter(startFromParagraph: Int = 0) {
+        val chapter = _uiState.value.currentChapter
+        if (chapter == null) {
+            android.util.Log.w("ReaderVM", "loadTts: currentChapter is null")
+            return
+        }
+        val content = chapter.content
+        if (content == null) {
+            android.util.Log.w("ReaderVM", "loadTts: chapter content is null")
+            return
+        }
+        val sentences = SentenceSplitter.split(content)
+        // 估算从当前段落对应的句子开始
+        val totalParagraphs = content.split(Regex("\n{2,}")).size
+        val startIndex = if (totalParagraphs > 0) {
+            ((startFromParagraph.toFloat() / totalParagraphs) * sentences.size).toInt()
+                .coerceIn(0, maxOf(0, sentences.size - 1))
+        } else 0
+        android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences, startFrom=$startIndex (paragraph $startFromParagraph)")
+        ttsManager.loadSentences(sentences, startIndex)
+    }
+
+    private fun loadNextChapterForTts() {
+        val nextIndex = _uiState.value.currentChapterIndex + 1
+        if (nextIndex < _uiState.value.chapters.size) {
+            loadChapter(nextIndex)
+            viewModelScope.launch {
+                delay(500)
+                loadTtsForCurrentChapter()
+                ttsManager.play()
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        ttsManager.shutdown()
     }
 }
 
@@ -182,7 +263,6 @@ data class ReaderUiState(
     val restoreScrollOffset: Int = 0,
     val isLoading: Boolean = true,
     val isDrawerOpen: Boolean = false,
-    val isTtsPlaying: Boolean = false,
     val displaySettings: DisplaySettings = DisplaySettings(),
     val showDisplaySettings: Boolean = false
 )

@@ -43,8 +43,9 @@ class TranslationViewModel @Inject constructor(
 
     init {
         tts = TextToSpeech(application) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                ttsReady = true
+            ttsReady = status == TextToSpeech.SUCCESS
+            android.util.Log.d("TranslationVM", "TTS init status: $status, ready: $ttsReady")
+            if (ttsReady) {
                 tts?.language = Locale.US
             }
         }
@@ -109,7 +110,11 @@ class TranslationViewModel @Inject constructor(
     }
 
     fun speak(text: String) {
-        if (!ttsReady) return
+        android.util.Log.d("TranslationVM", "speak() called, ttsReady=$ttsReady, text=$text")
+        if (!ttsReady) {
+            android.util.Log.w("TranslationVM", "speak() aborted: TTS not ready")
+            return
+        }
         val isBritish = text.contains("_en")
         val speakText = text.substringBefore("_")
         val locale = if (isBritish) Locale.UK else Locale.US
