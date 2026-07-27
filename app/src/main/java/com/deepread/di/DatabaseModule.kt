@@ -6,6 +6,7 @@ import com.deepread.data.db.DeepReadDatabase
 import com.deepread.data.db.dao.BookDao
 import com.deepread.data.db.dao.BookmarkDao
 import com.deepread.data.db.dao.ChapterDao
+import com.deepread.data.db.dao.HighlightDao
 import com.deepread.data.db.dao.NoteDao
 import com.deepread.data.db.dao.ReadingDurationDao
 import com.deepread.data.db.dao.ReadingProgressDao
@@ -28,7 +29,7 @@ object DatabaseModule {
             context,
             DeepReadDatabase::class.java,
             "deepread.db"
-        ).build()
+        ).fallbackToDestructiveMigration().build()
     }
 
     @Provides fun provideBookDao(db: DeepReadDatabase): BookDao = db.bookDao()
@@ -36,6 +37,7 @@ object DatabaseModule {
     @Provides fun provideReadingProgressDao(db: DeepReadDatabase): ReadingProgressDao = db.readingProgressDao()
     @Provides fun provideBookmarkDao(db: DeepReadDatabase): BookmarkDao = db.bookmarkDao()
     @Provides fun provideNoteDao(db: DeepReadDatabase): NoteDao = db.noteDao()
+    @Provides fun provideHighlightDao(db: DeepReadDatabase): HighlightDao = db.highlightDao()
     @Provides fun provideTranslationCacheDao(db: DeepReadDatabase): TranslationCacheDao = db.translationCacheDao()
     @Provides fun provideReadingDurationDao(db: DeepReadDatabase): ReadingDurationDao = db.readingDurationDao()
 }

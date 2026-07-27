@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TextFields
@@ -79,6 +80,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -148,7 +150,8 @@ fun ReaderScreen(
                 ReaderTopBar(
                     title = uiState.currentChapter?.title ?: uiState.book?.title ?: "",
                     onBack = onBack,
-                    onBookmark = { /* TODO */ },
+                    onBookmark = { viewModel.toggleBookmarkList() },
+                    onNote = { viewModel.toggleNoteList() },
                     onDrawer = { viewModel.openDrawer() }
                 )
             },
@@ -222,6 +225,26 @@ fun ReaderScreen(
                         onWordClick = { word ->
                             translationViewModel.showTranslation(word)
                         },
+                        onNoteClick = { text ->
+                            viewModel.showNoteDialog(text)
+                        },
+                        onHighlightClick = { text ->
+                            viewModel.addHighlight(text, "red")
+                        },
+                        onHighlightEditClick = { highlightId ->
+                            val highlight = uiState.highlights.find { it.id == highlightId }
+                            if (highlight != null) {
+                                if (highlight.noteId != null) {
+                                    // 有关联笔记 → 编辑笔记
+                                    val note = uiState.notes.find { it.id == highlight.noteId }
+                                    if (note != null) viewModel.editNote(note)
+                                } else {
+                                    // 无关联笔记 → 打开添加笔记对话框
+                                    viewModel.showNoteDialog(highlight.selectedText)
+                                }
+                            }
+                        },
+                        highlights = uiState.highlights,
                         scrollToParagraphIndex = viewModel.scrollToItem.collectAsState().value,
                         highlightParagraphIndex = ttsState.highlightParagraphIndex,
                         highlightStartOffset = ttsState.highlightStartOffset,
@@ -256,6 +279,51 @@ fun ReaderScreen(
                             onDismiss = { translationViewModel.dismiss() }
                         )
                     }
+
+                    // 书签列表
+                    if (uiState.showBookmarkList) {
+                        BookmarkListSheet(
+                            bookmarks = uiState.bookmarks,
+                            chapters = uiState.chapters,
+                            onBookmarkClick = { bookmark -> viewModel.jumpToBookmark(bookmark) },
+                            onDeleteBookmark = { bookmark -> viewModel.deleteBookmark(bookmark) },
+                            onAddBookmark = { viewModel.addBookmark() },
+                            onDismiss = { viewModel.closeBookmarkList() }
+                        )
+                    }
+
+                    // 笔记对话框
+                    if (uiState.showNoteDialog) {
+                        val editingNote = uiState.editingNote
+                        NoteDialog(
+                            selectedText = uiState.noteSelectedText,
+                            initialContent = editingNote?.noteContent ?: "",
+                            isEditMode = editingNote != null,
+                            onSave = { noteContent ->
+                                if (editingNote != null) {
+                                    viewModel.updateNote(noteContent)
+                                } else {
+                                    viewModel.saveNote(noteContent)
+                                }
+                            },
+                            onDismiss = { viewModel.closeNoteDialog() }
+                        )
+                    }
+
+                    // 笔记列表
+                    if (uiState.showNoteList) {
+                        NoteListSheet(
+                            notes = uiState.notes,
+                            highlights = uiState.highlights,
+                            chapters = uiState.chapters,
+                            onNoteClick = { note -> viewModel.jumpToNote(note) },
+                            onNoteEdit = { note -> viewModel.editNote(note) },
+                            onDeleteNote = { note -> viewModel.deleteNote(note) },
+                            onHighlightClick = { highlight -> viewModel.jumpToHighlight(highlight) },
+                            onDeleteHighlight = { highlight -> viewModel.deleteHighlight(highlight) },
+                            onDismiss = { viewModel.closeNoteList() }
+                        )
+                    }
                 }
             } else if (uiState.isLoading) {
                 Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -276,6 +344,7 @@ fun ReaderTopBar(
     title: String,
     onBack: () -> Unit,
     onBookmark: () -> Unit,
+    onNote: () -> Unit,
     onDrawer: () -> Unit
 ) {
     TopAppBar(
@@ -295,6 +364,9 @@ fun ReaderTopBar(
         actions = {
             IconButton(onClick = onBookmark) {
                 Icon(Icons.Default.Bookmark, contentDescription = "书签")
+            }
+            IconButton(onClick = onNote) {
+                Icon(Icons.Default.Edit, contentDescription = "笔记")
             }
             IconButton(onClick = onDrawer) {
                 Icon(Icons.AutoMirrored.Filled.List, contentDescription = "目录")
@@ -359,6 +431,10 @@ fun ContinuousChapterContent(
     onChapterChanged: (Int) -> Unit = {},
     onScrollProgress: (Int, Int, Int) -> Unit = { _, _, _ -> },
     onWordClick: ((String) -> Unit)? = null,
+    onNoteClick: ((String) -> Unit)? = null,
+    onHighlightClick: ((String) -> Unit)? = null,
+    onHighlightEditClick: ((Long) -> Unit)? = null,
+    highlights: List<com.deepread.data.db.entity.Highlight> = emptyList(),
     scrollToParagraphIndex: Int? = null,
     highlightParagraphIndex: Int = -1,
     highlightStartOffset: Int = -1,
@@ -527,6 +603,10 @@ fun ContinuousChapterContent(
                                         else -> androidx.compose.ui.text.font.FontFamily.Default
                                     },
                                     onWordClick = onWordClick,
+                                    onNoteClick = onNoteClick,
+                                    onHighlightClick = onHighlightClick,
+                                    onHighlightEditClick = onHighlightEditClick,
+                                    highlights = highlights.filter { it.chapterIndex == item.chapterIndex && it.paragraphIndex == contentItem.paragraphIndex },
                                     highlightStart = if (isHighlighted) highlightStartOffset else -1,
                                     highlightEnd = if (isHighlighted) highlightEndOffset else -1
                                 )
@@ -711,7 +791,7 @@ private fun checkAutoRetreat(
 sealed class ContentItem {
     data class Image(val path: String) : ContentItem()
     data class Table(val text: String) : ContentItem()
-    data class Text(val text: String) : ContentItem()
+    data class Text(val text: String, val paragraphIndex: Int = 0) : ContentItem()
 }
 
 fun parseContentItems(content: String): List<ContentItem> {
@@ -719,7 +799,7 @@ fun parseContentItems(content: String): List<ContentItem> {
     // 按双换行分割段落（\n\n）
     val paragraphs = content.split(Regex("\n{2,}"))
 
-    for (paragraph in paragraphs) {
+    for ((paraIdx, paragraph) in paragraphs.withIndex()) {
         val trimmed = paragraph.trim()
         if (trimmed.isBlank()) continue
 
@@ -732,7 +812,7 @@ fun parseContentItems(content: String): List<ContentItem> {
             when {
                 lineTrimmed.startsWith("[图片:") && lineTrimmed.endsWith("]") -> {
                     if (textBuffer.isNotBlank()) {
-                        items.add(ContentItem.Text(textBuffer.toString().trim()))
+                        items.add(ContentItem.Text(textBuffer.toString().trim(), paraIdx))
                         textBuffer.clear()
                     }
                     val path = lineTrimmed.removePrefix("[图片:").removeSuffix("]")
@@ -740,7 +820,7 @@ fun parseContentItems(content: String): List<ContentItem> {
                 }
                 lineTrimmed.startsWith("[表格]") -> {
                     if (textBuffer.isNotBlank()) {
-                        items.add(ContentItem.Text(textBuffer.toString().trim()))
+                        items.add(ContentItem.Text(textBuffer.toString().trim(), paraIdx))
                         textBuffer.clear()
                     }
                     items.add(ContentItem.Table(lineTrimmed))
@@ -753,7 +833,7 @@ fun parseContentItems(content: String): List<ContentItem> {
         }
 
         if (textBuffer.isNotBlank()) {
-            items.add(ContentItem.Text(textBuffer.toString().trim()))
+            items.add(ContentItem.Text(textBuffer.toString().trim(), paraIdx))
         }
     }
 
@@ -775,6 +855,10 @@ fun RichParagraph(
     lineSpacing: Float = 1.8f,
     fontFamily: androidx.compose.ui.text.font.FontFamily = androidx.compose.ui.text.font.FontFamily.Default,
     onWordClick: ((String) -> Unit)? = null,
+    onNoteClick: ((String) -> Unit)? = null,
+    onHighlightClick: ((String) -> Unit)? = null,
+    onHighlightEditClick: ((Long) -> Unit)? = null,
+    highlights: List<com.deepread.data.db.entity.Highlight> = emptyList(),
     highlightStart: Int = -1,
     highlightEnd: Int = -1
 ) {
@@ -817,6 +901,29 @@ fun RichParagraph(
                 highlightEnd + indentOffset
             )
         }
+
+        // 划线渲染：对每个 highlight 添加下划线和注解
+        for (highlight in highlights) {
+            val color = when (highlight.color) {
+                "green" -> Color(0xFF4CAF50)  // 绿色
+                else -> Color(0xFFE53935)     // 红色
+            }
+            val start = highlight.startOffset + indentOffset
+            val end = highlight.endOffset + indentOffset
+            android.util.Log.d("RichParagraph", "Highlight: id=${highlight.id}, text='${highlight.selectedText.take(20)}', start=$start, end=$end, textLen=${this.length}")
+            if (start >= 0 && end <= this.length && start < end) {
+                addStyle(
+                    SpanStyle(textDecoration = TextDecoration.Underline, color = color),
+                    start, end
+                )
+                addStringAnnotation(
+                    tag = "HIGHLIGHT",
+                    annotation = highlight.id.toString(),
+                    start = start,
+                    end = end
+                )
+            }
+        }
     }
 
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -833,8 +940,28 @@ fun RichParagraph(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .pointerInput(annotatedString) {
+                .pointerInput(annotatedString, highlights) {
                     detectTapGestures(
+                        onTap = { offset ->
+                            // 检测点击划线
+                            if (onHighlightEditClick != null && highlights.isNotEmpty()) {
+                                val lr = textMeasurer.measure(
+                                    text = annotatedString,
+                                    style = textStyle,
+                                    constraints = androidx.compose.ui.unit.Constraints.fixed(
+                                        width = this@pointerInput.size.width,
+                                        height = this@pointerInput.size.height
+                                    )
+                                )
+                                val tapOffset = lr.getOffsetForPosition(offset)
+                                val highlightAnn = annotatedString.getStringAnnotations(
+                                    tag = "HIGHLIGHT", start = tapOffset, end = tapOffset
+                                ).firstOrNull()
+                                if (highlightAnn != null) {
+                                    onHighlightEditClick(highlightAnn.item.toLongOrNull() ?: 0L)
+                                }
+                            }
+                        },
                         onLongPress = { offset ->
                             val lr = textMeasurer.measure(
                                 text = annotatedString,
@@ -1008,6 +1135,7 @@ fun RichParagraph(
                                 .padding(horizontal = 4.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
+                            // 翻译
                             Button(
                                 onClick = {
                                     onWordClick(sel.selectedText)
@@ -1020,6 +1148,37 @@ fun RichParagraph(
                             ) {
                                 Text("翻译", fontSize = 13.sp, color = Color.White)
                             }
+                            // 划线
+                            if (onHighlightClick != null) {
+                                Button(
+                                    onClick = {
+                                        onHighlightClick(sel.selectedText)
+                                        selectionState.value = null
+                                    },
+                                    modifier = Modifier.height(36.dp),
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                    contentPadding = ButtonDefaults.TextButtonContentPadding
+                                ) {
+                                    Text("划线", fontSize = 13.sp, color = Color(0xFFE53935))
+                                }
+                            }
+                            // 笔记
+                            if (onNoteClick != null) {
+                                Button(
+                                    onClick = {
+                                        onNoteClick(sel.selectedText)
+                                        selectionState.value = null
+                                    },
+                                    modifier = Modifier.height(36.dp),
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                    contentPadding = ButtonDefaults.TextButtonContentPadding
+                                ) {
+                                    Text("笔记", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            // 选句
                             Button(
                                 onClick = {
                                     val lineStart = currentLayout.getLineStart(selLine)
@@ -1035,6 +1194,7 @@ fun RichParagraph(
                             ) {
                                 Text("选句", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            // 取消
                             Button(
                                 onClick = { selectionState.value = null },
                                 modifier = Modifier.height(36.dp),
