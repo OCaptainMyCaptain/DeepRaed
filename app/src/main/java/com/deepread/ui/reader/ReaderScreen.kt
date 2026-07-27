@@ -79,6 +79,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -229,6 +230,14 @@ fun ReaderScreen(
                         onHighlightClick = { text ->
                             viewModel.addHighlight(text, "red")
                         },
+                        onHighlightEditClick = { highlightId ->
+                            val highlight = uiState.highlights.find { it.id == highlightId }
+                            if (highlight != null && highlight.noteId != null) {
+                                val note = uiState.notes.find { it.id == highlight.noteId }
+                                if (note != null) viewModel.editNote(note)
+                            }
+                        },
+                        highlights = uiState.highlights,
                         scrollToParagraphIndex = viewModel.scrollToItem.collectAsState().value,
                         highlightParagraphIndex = ttsState.highlightParagraphIndex,
                         highlightStartOffset = ttsState.highlightStartOffset,
@@ -414,6 +423,8 @@ fun ContinuousChapterContent(
     onWordClick: ((String) -> Unit)? = null,
     onNoteClick: ((String) -> Unit)? = null,
     onHighlightClick: ((String) -> Unit)? = null,
+    onHighlightEditClick: ((Long) -> Unit)? = null,
+    highlights: List<com.deepread.data.db.entity.Highlight> = emptyList(),
     scrollToParagraphIndex: Int? = null,
     highlightParagraphIndex: Int = -1,
     highlightStartOffset: Int = -1,
@@ -584,6 +595,8 @@ fun ContinuousChapterContent(
                                     onWordClick = onWordClick,
                                     onNoteClick = onNoteClick,
                                     onHighlightClick = onHighlightClick,
+                                    onHighlightEditClick = onHighlightEditClick,
+                                    highlights = highlights.filter { it.chapterIndex == item.chapterIndex && it.paragraphIndex == contentItem.paragraphIndex },
                                     highlightStart = if (isHighlighted) highlightStartOffset else -1,
                                     highlightEnd = if (isHighlighted) highlightEndOffset else -1
                                 )
@@ -768,7 +781,7 @@ private fun checkAutoRetreat(
 sealed class ContentItem {
     data class Image(val path: String) : ContentItem()
     data class Table(val text: String) : ContentItem()
-    data class Text(val text: String) : ContentItem()
+    data class Text(val text: String, val paragraphIndex: Int = 0) : ContentItem()
 }
 
 fun parseContentItems(content: String): List<ContentItem> {
@@ -776,7 +789,7 @@ fun parseContentItems(content: String): List<ContentItem> {
     // 按双换行分割段落（\n\n）
     val paragraphs = content.split(Regex("\n{2,}"))
 
-    for (paragraph in paragraphs) {
+    for ((paraIdx, paragraph) in paragraphs.withIndex()) {
         val trimmed = paragraph.trim()
         if (trimmed.isBlank()) continue
 
@@ -789,7 +802,7 @@ fun parseContentItems(content: String): List<ContentItem> {
             when {
                 lineTrimmed.startsWith("[图片:") && lineTrimmed.endsWith("]") -> {
                     if (textBuffer.isNotBlank()) {
-                        items.add(ContentItem.Text(textBuffer.toString().trim()))
+                        items.add(ContentItem.Text(textBuffer.toString().trim(), paraIdx))
                         textBuffer.clear()
                     }
                     val path = lineTrimmed.removePrefix("[图片:").removeSuffix("]")
@@ -797,7 +810,7 @@ fun parseContentItems(content: String): List<ContentItem> {
                 }
                 lineTrimmed.startsWith("[表格]") -> {
                     if (textBuffer.isNotBlank()) {
-                        items.add(ContentItem.Text(textBuffer.toString().trim()))
+                        items.add(ContentItem.Text(textBuffer.toString().trim(), paraIdx))
                         textBuffer.clear()
                     }
                     items.add(ContentItem.Table(lineTrimmed))
@@ -810,7 +823,7 @@ fun parseContentItems(content: String): List<ContentItem> {
         }
 
         if (textBuffer.isNotBlank()) {
-            items.add(ContentItem.Text(textBuffer.toString().trim()))
+            items.add(ContentItem.Text(textBuffer.toString().trim(), paraIdx))
         }
     }
 
@@ -834,6 +847,8 @@ fun RichParagraph(
     onWordClick: ((String) -> Unit)? = null,
     onNoteClick: ((String) -> Unit)? = null,
     onHighlightClick: ((String) -> Unit)? = null,
+    onHighlightEditClick: ((Long) -> Unit)? = null,
+    highlights: List<com.deepread.data.db.entity.Highlight> = emptyList(),
     highlightStart: Int = -1,
     highlightEnd: Int = -1
 ) {
@@ -876,6 +891,23 @@ fun RichParagraph(
                 highlightEnd + indentOffset
             )
         }
+
+        // 划线渲染：对每个 highlight 添加下划线
+        for (highlight in highlights) {
+            val color = when (highlight.color) {
+                "green" -> Color(0xFF4CAF50)  // 绿色
+                else -> Color(0xFFE53935)     // 红色
+            }
+            addStyle(
+                SpanStyle(textDecoration = TextDecoration.Underline, color = color),
+                highlight.startOffset + indentOffset,
+                highlight.endOffset + indentOffset
+            )
+            // 添加注解，用于点击检测
+            pushStringAnnotation(tag = "HIGHLIGHT", annotation = highlight.id.toString())
+            addStyle(SpanStyle(), highlight.startOffset + indentOffset, highlight.endOffset + indentOffset)
+            pop()
+        }
     }
 
     val textStyle = MaterialTheme.typography.bodyLarge.copy(
@@ -894,6 +926,26 @@ fun RichParagraph(
                 .fillMaxWidth()
                 .pointerInput(annotatedString) {
                     detectTapGestures(
+                        onTap = { offset ->
+                            // 检测点击划线
+                            if (onHighlightEditClick != null) {
+                                val lr = textLayoutResultState.value ?: textMeasurer.measure(
+                                    text = annotatedString,
+                                    style = textStyle,
+                                    constraints = androidx.compose.ui.unit.Constraints.fixed(
+                                        width = this@pointerInput.size.width,
+                                        height = this@pointerInput.size.height
+                                    )
+                                )
+                                val wordOffset = lr.getOffsetForPosition(offset)
+                                val highlightAnn = annotatedString.getStringAnnotations(
+                                    tag = "HIGHLIGHT", start = wordOffset, end = wordOffset
+                                ).firstOrNull()
+                                if (highlightAnn != null) {
+                                    onHighlightEditClick(highlightAnn.item.toLongOrNull() ?: 0L)
+                                }
+                            }
+                        },
                         onLongPress = { offset ->
                             val lr = textMeasurer.measure(
                                 text = annotatedString,

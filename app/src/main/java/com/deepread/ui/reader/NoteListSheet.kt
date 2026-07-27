@@ -86,7 +86,7 @@ fun NoteListSheet(
                         NoteItem(
                             note = note,
                             chapterTitle = chapters.getOrNull(note.chapterIndex)?.title,
-                            onClick = { onNoteEdit(note) },
+                            onClick = { onNoteClick(note) },
                             onDelete = { onDeleteNote(note) }
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))

@@ -100,6 +100,7 @@ class ReaderViewModel @Inject constructor(
             )
 
             bookRepository.updateBook(book.copy(lastReadTime = System.currentTimeMillis()))
+            loadHighlights()
         }
     }
 
@@ -437,8 +438,12 @@ class ReaderViewModel @Inject constructor(
         val state = _uiState.value
         val chapterContent = state.currentChapter?.content ?: return
         val paragraphs = chapterContent.split(Regex("\n{2,}")).filter { it.isNotBlank() }
-        val paragraphIndex = _currentScrollParagraphIndex
-        val paragraph = paragraphs.getOrNull(paragraphIndex) ?: return
+
+        // 找到包含选中文本的段落
+        val paragraphIndex = paragraphs.indexOfFirst { it.contains(selectedText) }
+        if (paragraphIndex < 0) return
+
+        val paragraph = paragraphs[paragraphIndex]
         val startOffset = paragraph.indexOf(selectedText)
         if (startOffset < 0) return
 
@@ -462,8 +467,12 @@ class ReaderViewModel @Inject constructor(
         val state = _uiState.value
         val chapterContent = state.currentChapter?.content ?: return
         val paragraphs = chapterContent.split(Regex("\n{2,}")).filter { it.isNotBlank() }
-        val paragraphIndex = _currentScrollParagraphIndex
-        val paragraph = paragraphs.getOrNull(paragraphIndex) ?: return
+
+        // 找到包含选中文本的段落
+        val paragraphIndex = paragraphs.indexOfFirst { it.contains(selectedText) }
+        if (paragraphIndex < 0) return
+
+        val paragraph = paragraphs[paragraphIndex]
         val startOffset = paragraph.indexOf(selectedText)
         if (startOffset < 0) return
 
