@@ -441,12 +441,16 @@ class ReaderViewModel @Inject constructor(
 
         // 找到包含选中文本的段落
         val paragraphIndex = paragraphs.indexOfFirst { it.contains(selectedText) }
-        if (paragraphIndex < 0) return
+        if (paragraphIndex < 0) {
+            android.util.Log.w("ReaderVM", "addHighlight: text not found in any paragraph: '${selectedText.take(30)}'")
+            return
+        }
 
         val paragraph = paragraphs[paragraphIndex]
         val startOffset = paragraph.indexOf(selectedText)
         if (startOffset < 0) return
 
+        android.util.Log.d("ReaderVM", "addHighlight: text='$selectedText', para=$paragraphIndex, start=$startOffset, end=${startOffset + selectedText.length}")
         viewModelScope.launch {
             highlightDao.insert(
                 Highlight(

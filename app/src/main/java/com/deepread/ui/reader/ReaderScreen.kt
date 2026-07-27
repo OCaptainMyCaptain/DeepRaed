@@ -903,7 +903,8 @@ fun RichParagraph(
             }
             val start = highlight.startOffset + indentOffset
             val end = highlight.endOffset + indentOffset
-            if (start >= 0 && end <= length && start < end) {
+            android.util.Log.d("RichParagraph", "Highlight: id=${highlight.id}, text='${highlight.selectedText.take(20)}', start=$start, end=$end, textLen=${this.length}")
+            if (start >= 0 && end <= this.length && start < end) {
                 addStyle(
                     SpanStyle(textDecoration = TextDecoration.Underline, color = color),
                     start, end
