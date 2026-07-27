@@ -280,6 +280,7 @@ fun WeeklyChart(stats: List<DailyStat>) {
     if (stats.isEmpty()) return
 
     val maxDuration = stats.maxOf { it.durationSeconds }.coerceAtLeast(1)
+    val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
     ChartCard(title = "本周阅读时长") {
         Row(
@@ -289,12 +290,11 @@ fun WeeklyChart(stats: List<DailyStat>) {
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.Bottom
         ) {
-            stats.forEach { stat ->
-                val day = stat.date.takeLast(2).toIntOrNull() ?: 0
+            stats.forEachIndexed { index, stat ->
                 BarItem(
                     value = stat.durationSeconds,
                     maxValue = maxDuration,
-                    label = "$day"
+                    label = dayNames.getOrElse(index) { "" }
                 )
             }
         }
@@ -344,8 +344,10 @@ fun MonthlyChart(stats: List<DailyStat>) {
             Row(
                 modifier = Modifier.fillMaxWidth()
             ) {
-                stats.forEachIndexed { index, stat ->
-                    val day = index + 1
+                stats.forEach { stat ->
+                    // 从日期字符串提取日，格式 "2026-07-01"
+                    val dayStr = stat.date.split("-").lastOrNull() ?: "0"
+                    val day = dayStr.toIntOrNull() ?: 0
                     val showLabel = day == 1 || day % 5 == 0 || day == daysInMonth
 
                     Box(
