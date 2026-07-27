@@ -10,10 +10,12 @@ import com.deepread.data.FontFamily
 import com.deepread.data.ThemeMode
 import com.deepread.data.db.dao.ChapterDao
 import com.deepread.data.db.dao.BookmarkDao
+import com.deepread.data.db.dao.NoteDao
 import com.deepread.data.db.dao.ReadingProgressDao
 import com.deepread.data.db.entity.Book
 import com.deepread.data.db.entity.Bookmark
 import com.deepread.data.db.entity.Chapter
+import com.deepread.data.db.entity.Note
 import com.deepread.data.db.entity.ReadingProgress
 import com.deepread.domain.repository.BookRepository
 import com.deepread.tts.TtsManager
@@ -34,6 +36,7 @@ class ReaderViewModel @Inject constructor(
     private val bookRepository: BookRepository,
     private val chapterDao: ChapterDao,
     private val bookmarkDao: BookmarkDao,
+    private val noteDao: NoteDao,
     private val readingProgressDao: ReadingProgressDao,
     private val displaySettingsRepository: DisplaySettingsRepository,
     private val ttsManager: TtsManager
@@ -331,6 +334,72 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    // 笔记功能
+    fun showNoteDialog(selectedText: String) {
+        _uiState.value = _uiState.value.copy(
+            showNoteDialog = true,
+            noteSelectedText = selectedText
+        )
+    }
+
+    fun closeNoteDialog() {
+        _uiState.value = _uiState.value.copy(
+            showNoteDialog = false,
+            noteSelectedText = ""
+        )
+    }
+
+    fun saveNote(noteContent: String) {
+        val state = _uiState.value
+        if (state.noteSelectedText.isBlank()) return
+        viewModelScope.launch {
+            noteDao.insert(
+                Note(
+                    bookId = bookId,
+                    chapterIndex = state.currentChapterIndex,
+                    paragraphIndex = state.restoreParagraphIndex,
+                    charOffset = state.restoreScrollOffset,
+                    selectedText = state.noteSelectedText,
+                    noteContent = noteContent
+                )
+            )
+            closeNoteDialog()
+        }
+    }
+
+    fun toggleNoteList() {
+        val show = !_uiState.value.showNoteList
+        _uiState.value = _uiState.value.copy(showNoteList = show)
+        if (show) loadNotes()
+    }
+
+    fun closeNoteList() {
+        _uiState.value = _uiState.value.copy(showNoteList = false)
+    }
+
+    private fun loadNotes() {
+        viewModelScope.launch {
+            noteDao.getNotesByBookId(bookId).collect { notes ->
+                _uiState.value = _uiState.value.copy(notes = notes)
+            }
+        }
+    }
+
+    fun deleteNote(note: Note) {
+        viewModelScope.launch {
+            noteDao.delete(note)
+        }
+    }
+
+    fun jumpToNote(note: Note) {
+        loadChapter(note.chapterIndex)
+        _uiState.value = _uiState.value.copy(
+            restoreParagraphIndex = note.paragraphIndex,
+            restoreScrollOffset = note.charOffset,
+            showNoteList = false
+        )
+    }
+
     override fun onCleared() {
         super.onCleared()
         ttsManager.shutdown()
@@ -350,5 +419,9 @@ data class ReaderUiState(
     val displaySettings: DisplaySettings = DisplaySettings(),
     val showDisplaySettings: Boolean = false,
     val showBookmarkList: Boolean = false,
-    val bookmarks: List<Bookmark> = emptyList()
+    val bookmarks: List<Bookmark> = emptyList(),
+    val showNoteDialog: Boolean = false,
+    val noteSelectedText: String = "",
+    val notes: List<Note> = emptyList(),
+    val showNoteList: Boolean = false
 )

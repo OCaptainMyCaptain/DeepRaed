@@ -149,6 +149,7 @@ fun ReaderScreen(
                     title = uiState.currentChapter?.title ?: uiState.book?.title ?: "",
                     onBack = onBack,
                     onBookmark = { viewModel.toggleBookmarkList() },
+                    onNote = { viewModel.toggleNoteList() },
                     onDrawer = { viewModel.openDrawer() }
                 )
             },
@@ -222,6 +223,9 @@ fun ReaderScreen(
                         onWordClick = { word ->
                             translationViewModel.showTranslation(word)
                         },
+                        onNoteClick = { text ->
+                            viewModel.showNoteDialog(text)
+                        },
                         scrollToParagraphIndex = viewModel.scrollToItem.collectAsState().value,
                         highlightParagraphIndex = ttsState.highlightParagraphIndex,
                         highlightStartOffset = ttsState.highlightStartOffset,
@@ -268,6 +272,26 @@ fun ReaderScreen(
                             onDismiss = { viewModel.closeBookmarkList() }
                         )
                     }
+
+                    // 笔记对话框
+                    if (uiState.showNoteDialog) {
+                        NoteDialog(
+                            selectedText = uiState.noteSelectedText,
+                            onSave = { noteContent -> viewModel.saveNote(noteContent) },
+                            onDismiss = { viewModel.closeNoteDialog() }
+                        )
+                    }
+
+                    // 笔记列表
+                    if (uiState.showNoteList) {
+                        NoteListSheet(
+                            notes = uiState.notes,
+                            chapters = uiState.chapters,
+                            onNoteClick = { note -> viewModel.jumpToNote(note) },
+                            onDeleteNote = { note -> viewModel.deleteNote(note) },
+                            onDismiss = { viewModel.closeNoteList() }
+                        )
+                    }
                 }
             } else if (uiState.isLoading) {
                 Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -288,6 +312,7 @@ fun ReaderTopBar(
     title: String,
     onBack: () -> Unit,
     onBookmark: () -> Unit,
+    onNote: () -> Unit,
     onDrawer: () -> Unit
 ) {
     TopAppBar(
@@ -307,6 +332,9 @@ fun ReaderTopBar(
         actions = {
             IconButton(onClick = onBookmark) {
                 Icon(Icons.Default.Bookmark, contentDescription = "书签")
+            }
+            IconButton(onClick = onNote) {
+                Icon(Icons.Default.TextFields, contentDescription = "笔记")
             }
             IconButton(onClick = onDrawer) {
                 Icon(Icons.AutoMirrored.Filled.List, contentDescription = "目录")
@@ -371,6 +399,7 @@ fun ContinuousChapterContent(
     onChapterChanged: (Int) -> Unit = {},
     onScrollProgress: (Int, Int, Int) -> Unit = { _, _, _ -> },
     onWordClick: ((String) -> Unit)? = null,
+    onNoteClick: ((String) -> Unit)? = null,
     scrollToParagraphIndex: Int? = null,
     highlightParagraphIndex: Int = -1,
     highlightStartOffset: Int = -1,
@@ -539,6 +568,7 @@ fun ContinuousChapterContent(
                                         else -> androidx.compose.ui.text.font.FontFamily.Default
                                     },
                                     onWordClick = onWordClick,
+                                    onNoteClick = onNoteClick,
                                     highlightStart = if (isHighlighted) highlightStartOffset else -1,
                                     highlightEnd = if (isHighlighted) highlightEndOffset else -1
                                 )
@@ -787,6 +817,7 @@ fun RichParagraph(
     lineSpacing: Float = 1.8f,
     fontFamily: androidx.compose.ui.text.font.FontFamily = androidx.compose.ui.text.font.FontFamily.Default,
     onWordClick: ((String) -> Unit)? = null,
+    onNoteClick: ((String) -> Unit)? = null,
     highlightStart: Int = -1,
     highlightEnd: Int = -1
 ) {
@@ -1055,6 +1086,20 @@ fun RichParagraph(
                                 contentPadding = ButtonDefaults.TextButtonContentPadding
                             ) {
                                 Text("取消", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (onNoteClick != null) {
+                                Button(
+                                    onClick = {
+                                        onNoteClick(sel.selectedText)
+                                        selectionState.value = null
+                                    },
+                                    modifier = Modifier.height(36.dp),
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                    contentPadding = ButtonDefaults.TextButtonContentPadding
+                                ) {
+                                    Text("笔记", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
