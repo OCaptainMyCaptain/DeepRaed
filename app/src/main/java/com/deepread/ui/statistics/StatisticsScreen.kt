@@ -344,8 +344,8 @@ fun MonthlyChart(stats: List<DailyStat>) {
             Row(
                 modifier = Modifier.fillMaxWidth()
             ) {
-                stats.forEach { stat ->
-                    val day = stat.date.takeLast(2).toIntOrNull() ?: 0
+                stats.forEachIndexed { index, stat ->
+                    val day = index + 1
                     val showLabel = day == 1 || day % 5 == 0 || day == daysInMonth
 
                     Box(
