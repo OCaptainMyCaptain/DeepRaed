@@ -148,7 +148,7 @@ fun ReaderScreen(
                 ReaderTopBar(
                     title = uiState.currentChapter?.title ?: uiState.book?.title ?: "",
                     onBack = onBack,
-                    onBookmark = { /* TODO */ },
+                    onBookmark = { viewModel.toggleBookmarkList() },
                     onDrawer = { viewModel.openDrawer() }
                 )
             },
@@ -254,6 +254,18 @@ fun ReaderScreen(
                             onEngineSwitch = { translationViewModel.switchEngine(it) },
                             onSpeak = { translationViewModel.speak(it) },
                             onDismiss = { translationViewModel.dismiss() }
+                        )
+                    }
+
+                    // 书签列表
+                    if (uiState.showBookmarkList) {
+                        BookmarkListSheet(
+                            bookmarks = uiState.bookmarks,
+                            chapters = uiState.chapters,
+                            onBookmarkClick = { bookmark -> viewModel.jumpToBookmark(bookmark) },
+                            onDeleteBookmark = { bookmark -> viewModel.deleteBookmark(bookmark) },
+                            onAddBookmark = { viewModel.addBookmark() },
+                            onDismiss = { viewModel.closeBookmarkList() }
                         )
                     }
                 }

@@ -9,8 +9,10 @@ import com.deepread.data.DisplaySettingsRepository
 import com.deepread.data.FontFamily
 import com.deepread.data.ThemeMode
 import com.deepread.data.db.dao.ChapterDao
+import com.deepread.data.db.dao.BookmarkDao
 import com.deepread.data.db.dao.ReadingProgressDao
 import com.deepread.data.db.entity.Book
+import com.deepread.data.db.entity.Bookmark
 import com.deepread.data.db.entity.Chapter
 import com.deepread.data.db.entity.ReadingProgress
 import com.deepread.domain.repository.BookRepository
@@ -31,6 +33,7 @@ class ReaderViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val bookRepository: BookRepository,
     private val chapterDao: ChapterDao,
+    private val bookmarkDao: BookmarkDao,
     private val readingProgressDao: ReadingProgressDao,
     private val displaySettingsRepository: DisplaySettingsRepository,
     private val ttsManager: TtsManager
@@ -195,6 +198,60 @@ class ReaderViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(isDrawerOpen = false)
     }
 
+    // 书签功能
+    fun toggleBookmarkList() {
+        val show = !_uiState.value.showBookmarkList
+        _uiState.value = _uiState.value.copy(showBookmarkList = show)
+        if (show) loadBookmarks()
+    }
+
+    fun closeBookmarkList() {
+        _uiState.value = _uiState.value.copy(showBookmarkList = false)
+    }
+
+    private fun loadBookmarks() {
+        viewModelScope.launch {
+            bookmarkDao.getBookmarksByBookId(bookId).collect { bookmarks ->
+                _uiState.value = _uiState.value.copy(bookmarks = bookmarks)
+            }
+        }
+    }
+
+    fun addBookmark() {
+        val state = _uiState.value
+        val chapterIndex = state.currentChapterIndex
+        val paragraphIndex = state.restoreParagraphIndex
+        val charOffset = state.restoreScrollOffset
+        viewModelScope.launch {
+            bookmarkDao.insert(
+                Bookmark(
+                    bookId = bookId,
+                    chapterIndex = chapterIndex,
+                    paragraphIndex = paragraphIndex,
+                    charOffset = charOffset
+                )
+            )
+            // 如果书签列表已打开，刷新
+            if (state.showBookmarkList) loadBookmarks()
+        }
+    }
+
+    fun deleteBookmark(bookmark: Bookmark) {
+        viewModelScope.launch {
+            bookmarkDao.delete(bookmark)
+        }
+    }
+
+    fun jumpToBookmark(bookmark: Bookmark) {
+        loadChapter(bookmark.chapterIndex)
+        // 设置恢复位置
+        _uiState.value = _uiState.value.copy(
+            restoreParagraphIndex = bookmark.paragraphIndex,
+            restoreScrollOffset = 0,
+            showBookmarkList = false
+        )
+    }
+
     fun toggleTts() {
         val state = ttsManager.state.value
         if (state.isPlaying) {
@@ -291,5 +348,7 @@ data class ReaderUiState(
     val isLoading: Boolean = true,
     val isDrawerOpen: Boolean = false,
     val displaySettings: DisplaySettings = DisplaySettings(),
-    val showDisplaySettings: Boolean = false
+    val showDisplaySettings: Boolean = false,
+    val showBookmarkList: Boolean = false,
+    val bookmarks: List<Bookmark> = emptyList()
 )
