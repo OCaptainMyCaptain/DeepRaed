@@ -307,10 +307,12 @@ fun ReaderScreen(
                     if (uiState.showNoteList) {
                         NoteListSheet(
                             notes = uiState.notes,
+                            highlights = uiState.highlights,
                             chapters = uiState.chapters,
                             onNoteClick = { note -> viewModel.jumpToNote(note) },
                             onNoteEdit = { note -> viewModel.editNote(note) },
                             onDeleteNote = { note -> viewModel.deleteNote(note) },
+                            onDeleteHighlight = { highlight -> viewModel.deleteHighlight(highlight) },
                             onDismiss = { viewModel.closeNoteList() }
                         )
                     }
@@ -892,21 +894,26 @@ fun RichParagraph(
             )
         }
 
-        // 划线渲染：对每个 highlight 添加下划线
+        // 划线渲染：对每个 highlight 添加下划线和注解
         for (highlight in highlights) {
             val color = when (highlight.color) {
                 "green" -> Color(0xFF4CAF50)  // 绿色
                 else -> Color(0xFFE53935)     // 红色
             }
-            addStyle(
-                SpanStyle(textDecoration = TextDecoration.Underline, color = color),
-                highlight.startOffset + indentOffset,
-                highlight.endOffset + indentOffset
-            )
-            // 添加注解，用于点击检测
-            pushStringAnnotation(tag = "HIGHLIGHT", annotation = highlight.id.toString())
-            addStyle(SpanStyle(), highlight.startOffset + indentOffset, highlight.endOffset + indentOffset)
-            pop()
+            val start = highlight.startOffset + indentOffset
+            val end = highlight.endOffset + indentOffset
+            if (start >= 0 && end <= length && start < end) {
+                addStyle(
+                    SpanStyle(textDecoration = TextDecoration.Underline, color = color),
+                    start, end
+                )
+                addStringAnnotation(
+                    tag = "HIGHLIGHT",
+                    annotation = highlight.id.toString(),
+                    start = start,
+                    end = end
+                )
+            }
         }
     }
 
@@ -924,12 +931,12 @@ fun RichParagraph(
         Box(
             modifier = modifier
                 .fillMaxWidth()
-                .pointerInput(annotatedString) {
+                .pointerInput(annotatedString, highlights) {
                     detectTapGestures(
                         onTap = { offset ->
                             // 检测点击划线
-                            if (onHighlightEditClick != null) {
-                                val lr = textLayoutResultState.value ?: textMeasurer.measure(
+                            if (onHighlightEditClick != null && highlights.isNotEmpty()) {
+                                val lr = textMeasurer.measure(
                                     text = annotatedString,
                                     style = textStyle,
                                     constraints = androidx.compose.ui.unit.Constraints.fixed(
@@ -937,9 +944,9 @@ fun RichParagraph(
                                         height = this@pointerInput.size.height
                                     )
                                 )
-                                val wordOffset = lr.getOffsetForPosition(offset)
+                                val tapOffset = lr.getOffsetForPosition(offset)
                                 val highlightAnn = annotatedString.getStringAnnotations(
-                                    tag = "HIGHLIGHT", start = wordOffset, end = wordOffset
+                                    tag = "HIGHLIGHT", start = tapOffset, end = tapOffset
                                 ).firstOrNull()
                                 if (highlightAnn != null) {
                                     onHighlightEditClick(highlightAnn.item.toLongOrNull() ?: 0L)
