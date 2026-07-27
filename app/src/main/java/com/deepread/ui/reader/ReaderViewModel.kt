@@ -437,26 +437,16 @@ class ReaderViewModel @Inject constructor(
     fun addHighlight(selectedText: String, color: String = "red") {
         val state = _uiState.value
         val chapterContent = state.currentChapter?.content ?: return
-        // 与 parseContentItems 保持一致：不过滤空段落，用索引计数
-        val allParagraphs = chapterContent.split(Regex("\n{2,}"))
+        val paragraphs = chapterContent.split(Regex("\n{2,}")).filter { it.isNotBlank() }
 
-        // 找到包含选中文本的段落索引（跳过空白段落但保持索引）
-        var paragraphIndex = -1
-        var paragraph = ""
-        for ((i, p) in allParagraphs.withIndex()) {
-            val trimmed = p.trim()
-            if (trimmed.isBlank()) continue
-            if (trimmed.contains(selectedText)) {
-                paragraphIndex = i
-                paragraph = trimmed
-                break
-            }
-        }
+        // 找到包含选中文本的段落
+        val paragraphIndex = paragraphs.indexOfFirst { it.contains(selectedText) }
         if (paragraphIndex < 0) {
-            android.util.Log.w("ReaderVM", "addHighlight: text not found: '${selectedText.take(30)}'")
+            android.util.Log.w("ReaderVM", "addHighlight: text not found in any paragraph: '${selectedText.take(30)}'")
             return
         }
 
+        val paragraph = paragraphs[paragraphIndex]
         val startOffset = paragraph.indexOf(selectedText)
         if (startOffset < 0) return
 
@@ -480,22 +470,13 @@ class ReaderViewModel @Inject constructor(
     fun addHighlightForNote(selectedText: String, noteId: Long) {
         val state = _uiState.value
         val chapterContent = state.currentChapter?.content ?: return
-        // 与 parseContentItems 保持一致
-        val allParagraphs = chapterContent.split(Regex("\n{2,}"))
+        val paragraphs = chapterContent.split(Regex("\n{2,}")).filter { it.isNotBlank() }
 
-        var paragraphIndex = -1
-        var paragraph = ""
-        for ((i, p) in allParagraphs.withIndex()) {
-            val trimmed = p.trim()
-            if (trimmed.isBlank()) continue
-            if (trimmed.contains(selectedText)) {
-                paragraphIndex = i
-                paragraph = trimmed
-                break
-            }
-        }
+        // 找到包含选中文本的段落
+        val paragraphIndex = paragraphs.indexOfFirst { it.contains(selectedText) }
         if (paragraphIndex < 0) return
 
+        val paragraph = paragraphs[paragraphIndex]
         val startOffset = paragraph.indexOf(selectedText)
         if (startOffset < 0) return
 
