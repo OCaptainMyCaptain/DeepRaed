@@ -233,7 +233,7 @@ fun ReaderScreen(
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val event = awaitPointerEvent(PointerEventPass.Final)
                                     event.changes.forEach { change ->
                                         viewModel.onTouchEvent(android.view.MotionEvent.obtain(
                                             change.uptimeMillis,
