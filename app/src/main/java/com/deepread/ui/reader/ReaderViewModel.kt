@@ -500,6 +500,19 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    fun jumpToHighlight(highlight: Highlight) {
+        val chapter = _uiState.value.chapters.getOrNull(highlight.chapterIndex) ?: return
+        _uiState.value = _uiState.value.copy(
+            currentChapterIndex = highlight.chapterIndex,
+            currentChapter = chapter,
+            restoreChapterIndex = highlight.chapterIndex,
+            restoreParagraphIndex = highlight.paragraphIndex,
+            restoreScrollOffset = 0,
+            showNoteList = false
+        )
+        saveProgress(highlight.chapterIndex, highlight.paragraphIndex, 0)
+    }
+
     fun loadHighlights() {
         viewModelScope.launch {
             highlightDao.getHighlightsByBookId(bookId).collect { highlights ->

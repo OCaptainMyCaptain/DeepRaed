@@ -45,6 +45,7 @@ fun NoteListSheet(
     onNoteClick: (Note) -> Unit,
     onNoteEdit: (Note) -> Unit,
     onDeleteNote: (Note) -> Unit,
+    onHighlightClick: (com.deepread.data.db.entity.Highlight) -> Unit,
     onDeleteHighlight: (com.deepread.data.db.entity.Highlight) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -100,6 +101,7 @@ fun NoteListSheet(
                         HighlightItem(
                             highlight = highlight,
                             chapterTitle = chapters.getOrNull(highlight.chapterIndex)?.title,
+                            onClick = { onHighlightClick(highlight) },
                             onDelete = { onDeleteHighlight(highlight) }
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
@@ -168,6 +170,7 @@ private fun NoteItem(
 private fun HighlightItem(
     highlight: com.deepread.data.db.entity.Highlight,
     chapterTitle: String?,
+    onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
     val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
@@ -178,6 +181,7 @@ private fun HighlightItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Top

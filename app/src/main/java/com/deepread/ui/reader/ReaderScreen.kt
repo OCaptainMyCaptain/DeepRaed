@@ -312,6 +312,7 @@ fun ReaderScreen(
                             onNoteClick = { note -> viewModel.jumpToNote(note) },
                             onNoteEdit = { note -> viewModel.editNote(note) },
                             onDeleteNote = { note -> viewModel.deleteNote(note) },
+                            onHighlightClick = { highlight -> viewModel.jumpToHighlight(highlight) },
                             onDeleteHighlight = { highlight -> viewModel.deleteHighlight(highlight) },
                             onDismiss = { viewModel.closeNoteList() }
                         )
