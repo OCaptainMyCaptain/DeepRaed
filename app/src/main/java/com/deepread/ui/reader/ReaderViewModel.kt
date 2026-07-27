@@ -481,18 +481,31 @@ class ReaderViewModel @Inject constructor(
         if (startOffset < 0) return
 
         viewModelScope.launch {
-            highlightDao.insert(
-                Highlight(
-                    bookId = bookId,
-                    chapterIndex = state.currentChapterIndex,
-                    paragraphIndex = paragraphIndex,
-                    startOffset = startOffset,
-                    endOffset = startOffset + selectedText.length,
-                    selectedText = selectedText,
-                    color = "green",
-                    noteId = noteId
-                )
+            // 先查找已有的无关联笔记的划线
+            val existingHighlight = highlightDao.findHighlightWithoutNote(
+                bookId, state.currentChapterIndex, selectedText
             )
+            if (existingHighlight != null) {
+                // 更新已有划线的 noteId
+                highlightDao.update(existingHighlight.copy(
+                    noteId = noteId,
+                    color = "green"
+                ))
+            } else {
+                // 创建新划线
+                highlightDao.insert(
+                    Highlight(
+                        bookId = bookId,
+                        chapterIndex = state.currentChapterIndex,
+                        paragraphIndex = paragraphIndex,
+                        startOffset = startOffset,
+                        endOffset = startOffset + selectedText.length,
+                        selectedText = selectedText,
+                        color = "green",
+                        noteId = noteId
+                    )
+                )
+            }
             loadHighlights()
         }
     }
