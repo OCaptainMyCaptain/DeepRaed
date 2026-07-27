@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TextFields
@@ -359,7 +360,7 @@ fun ReaderTopBar(
                 Icon(Icons.Default.Bookmark, contentDescription = "书签")
             }
             IconButton(onClick = onNote) {
-                Icon(Icons.Default.TextFields, contentDescription = "笔记")
+                Icon(Icons.Default.Edit, contentDescription = "笔记")
             }
             IconButton(onClick = onDrawer) {
                 Icon(Icons.AutoMirrored.Filled.List, contentDescription = "目录")
