@@ -233,9 +233,15 @@ fun ReaderScreen(
                         },
                         onHighlightEditClick = { highlightId ->
                             val highlight = uiState.highlights.find { it.id == highlightId }
-                            if (highlight != null && highlight.noteId != null) {
-                                val note = uiState.notes.find { it.id == highlight.noteId }
-                                if (note != null) viewModel.editNote(note)
+                            if (highlight != null) {
+                                if (highlight.noteId != null) {
+                                    // 有关联笔记 → 编辑笔记
+                                    val note = uiState.notes.find { it.id == highlight.noteId }
+                                    if (note != null) viewModel.editNote(note)
+                                } else {
+                                    // 无关联笔记 → 打开添加笔记对话框
+                                    viewModel.showNoteDialog(highlight.selectedText)
+                                }
                             }
                         },
                         highlights = uiState.highlights,
