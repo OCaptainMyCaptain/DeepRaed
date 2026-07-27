@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -209,7 +210,27 @@ fun ReaderScreen(
         ) { padding ->
             val chapters = uiState.chapters
             if (chapters.isNotEmpty()) {
-                Box(modifier = Modifier.padding(padding)) {
+                Box(
+                    modifier = Modifier
+                        .padding(padding)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    event.changes.forEach { change ->
+                                        viewModel.onTouchEvent(android.view.MotionEvent.obtain(
+                                            change.uptimeMillis,
+                                            change.uptimeMillis,
+                                            if (change.pressed) android.view.MotionEvent.ACTION_DOWN else android.view.MotionEvent.ACTION_UP,
+                                            change.position.x,
+                                            change.position.y,
+                                            0
+                                        ))
+                                    }
+                                }
+                            }
+                        }
+                ) {
                     ContinuousChapterContent(
                         chapters = chapters,
                         displaySettings = uiState.displaySettings,

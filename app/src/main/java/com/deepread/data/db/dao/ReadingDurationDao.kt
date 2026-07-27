@@ -22,4 +22,12 @@ interface ReadingDurationDao {
 
     @Query("SELECT DISTINCT date FROM reading_duration ORDER BY date DESC")
     suspend fun getAllDates(): List<String>
+
+    @Query("SELECT bookId, SUM(durationSeconds) as durationSeconds FROM reading_duration GROUP BY bookId")
+    suspend fun getAllBookDurations(): List<BookDurationSummary>
 }
+
+data class BookDurationSummary(
+    val bookId: Long,
+    val durationSeconds: Int
+)
