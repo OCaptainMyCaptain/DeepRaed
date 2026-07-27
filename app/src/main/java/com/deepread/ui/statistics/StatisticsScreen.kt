@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -134,6 +136,24 @@ fun StatisticsScreen(
                             onBarClick = { stat ->
                                 viewModel.selectYear(stat.year)
                             }
+                        )
+                    }
+                }
+
+                // 书籍时长列表
+                if (uiState.bookStats.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "书籍阅读时长",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    items(uiState.bookStats) { bookStat ->
+                        BookDurationItem(
+                            bookTitle = bookStat.bookTitle,
+                            durationSeconds = bookStat.durationSeconds
                         )
                     }
                 }
@@ -286,47 +306,58 @@ fun MonthlyChart(stats: List<DailyStat>) {
     if (stats.isEmpty()) return
 
     val maxDuration = stats.maxOf { it.durationSeconds }.coerceAtLeast(1)
-    // 获取本月实际天数
     val calendar = java.util.Calendar.getInstance()
     val daysInMonth = calendar.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
-    val currentDay = calendar.get(java.util.Calendar.DAY_OF_MONTH)
 
     ChartCard(title = "本月阅读时长") {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(150.dp),
-            verticalAlignment = Alignment.Bottom
+                .height(170.dp)
         ) {
-            stats.forEachIndexed { index, stat ->
-                // 从日期字符串提取实际日期
-                val day = stat.date.takeLast(2).toIntOrNull() ?: (index + 1)
-                // 显示1、5、10、15、20、25、30或最后一天
-                val showLabel = day == 1 || day % 5 == 0 || day == daysInMonth
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(150.dp),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom
+            // 柱状图区域
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                stats.forEach { stat ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        contentAlignment = Alignment.BottomCenter
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(8.dp)
-                                .height((stat.durationSeconds.toFloat() / maxDuration * 120).dp)
-                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                .width(6.dp)
+                                .fillMaxHeight(fraction = (stat.durationSeconds.toFloat() / maxDuration).coerceAtLeast(0.01f))
+                                .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
                                 .background(StatisticsColor.primary)
                         )
+                    }
+                }
+            }
+
+            // 横轴标签
+            Row(
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                stats.forEach { stat ->
+                    val day = stat.date.takeLast(2).toIntOrNull() ?: 0
+                    val showLabel = day == 1 || day % 5 == 0 || day == daysInMonth
+
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
                         if (showLabel) {
-                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = "$day",
                                 style = MaterialTheme.typography.labelSmall,
-                                textAlign = TextAlign.Center
+                                textAlign = TextAlign.Center,
+                                maxLines = 1
                             )
                         }
                     }
@@ -507,6 +538,37 @@ fun TooltipPopup(
                 color = Color.White,
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+fun BookDurationItem(
+    bookTitle: String,
+    durationSeconds: Int
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = bookTitle,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = formatDuration(durationSeconds),
+                style = MaterialTheme.typography.bodyMedium,
+                color = StatisticsColor.primary,
+                fontWeight = FontWeight.Bold
             )
         }
     }
