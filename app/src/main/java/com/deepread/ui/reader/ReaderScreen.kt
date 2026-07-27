@@ -226,6 +226,9 @@ fun ReaderScreen(
                         onNoteClick = { text ->
                             viewModel.showNoteDialog(text)
                         },
+                        onHighlightClick = { text ->
+                            viewModel.addHighlight(text, "red")
+                        },
                         scrollToParagraphIndex = viewModel.scrollToItem.collectAsState().value,
                         highlightParagraphIndex = ttsState.highlightParagraphIndex,
                         highlightStartOffset = ttsState.highlightStartOffset,
@@ -400,6 +403,7 @@ fun ContinuousChapterContent(
     onScrollProgress: (Int, Int, Int) -> Unit = { _, _, _ -> },
     onWordClick: ((String) -> Unit)? = null,
     onNoteClick: ((String) -> Unit)? = null,
+    onHighlightClick: ((String) -> Unit)? = null,
     scrollToParagraphIndex: Int? = null,
     highlightParagraphIndex: Int = -1,
     highlightStartOffset: Int = -1,
@@ -569,6 +573,7 @@ fun ContinuousChapterContent(
                                     },
                                     onWordClick = onWordClick,
                                     onNoteClick = onNoteClick,
+                                    onHighlightClick = onHighlightClick,
                                     highlightStart = if (isHighlighted) highlightStartOffset else -1,
                                     highlightEnd = if (isHighlighted) highlightEndOffset else -1
                                 )
@@ -818,6 +823,7 @@ fun RichParagraph(
     fontFamily: androidx.compose.ui.text.font.FontFamily = androidx.compose.ui.text.font.FontFamily.Default,
     onWordClick: ((String) -> Unit)? = null,
     onNoteClick: ((String) -> Unit)? = null,
+    onHighlightClick: ((String) -> Unit)? = null,
     highlightStart: Int = -1,
     highlightEnd: Int = -1
 ) {
@@ -1051,6 +1057,7 @@ fun RichParagraph(
                                 .padding(horizontal = 4.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
+                            // 翻译
                             Button(
                                 onClick = {
                                     onWordClick(sel.selectedText)
@@ -1063,6 +1070,37 @@ fun RichParagraph(
                             ) {
                                 Text("翻译", fontSize = 13.sp, color = Color.White)
                             }
+                            // 划线
+                            if (onHighlightClick != null) {
+                                Button(
+                                    onClick = {
+                                        onHighlightClick(sel.selectedText)
+                                        selectionState.value = null
+                                    },
+                                    modifier = Modifier.height(36.dp),
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                    contentPadding = ButtonDefaults.TextButtonContentPadding
+                                ) {
+                                    Text("划线", fontSize = 13.sp, color = Color(0xFFE53935))
+                                }
+                            }
+                            // 笔记
+                            if (onNoteClick != null) {
+                                Button(
+                                    onClick = {
+                                        onNoteClick(sel.selectedText)
+                                        selectionState.value = null
+                                    },
+                                    modifier = Modifier.height(36.dp),
+                                    shape = RoundedCornerShape(18.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                    contentPadding = ButtonDefaults.TextButtonContentPadding
+                                ) {
+                                    Text("笔记", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            // 选句
                             Button(
                                 onClick = {
                                     val lineStart = currentLayout.getLineStart(selLine)
@@ -1078,6 +1116,7 @@ fun RichParagraph(
                             ) {
                                 Text("选句", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            // 取消
                             Button(
                                 onClick = { selectionState.value = null },
                                 modifier = Modifier.height(36.dp),
@@ -1086,20 +1125,6 @@ fun RichParagraph(
                                 contentPadding = ButtonDefaults.TextButtonContentPadding
                             ) {
                                 Text("取消", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (onNoteClick != null) {
-                                Button(
-                                    onClick = {
-                                        onNoteClick(sel.selectedText)
-                                        selectionState.value = null
-                                    },
-                                    modifier = Modifier.height(36.dp),
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                                    contentPadding = ButtonDefaults.TextButtonContentPadding
-                                ) {
-                                    Text("笔记", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
                             }
                         }
                     }

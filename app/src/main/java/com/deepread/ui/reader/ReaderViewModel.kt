@@ -10,11 +10,13 @@ import com.deepread.data.FontFamily
 import com.deepread.data.ThemeMode
 import com.deepread.data.db.dao.ChapterDao
 import com.deepread.data.db.dao.BookmarkDao
+import com.deepread.data.db.dao.HighlightDao
 import com.deepread.data.db.dao.NoteDao
 import com.deepread.data.db.dao.ReadingProgressDao
 import com.deepread.data.db.entity.Book
 import com.deepread.data.db.entity.Bookmark
 import com.deepread.data.db.entity.Chapter
+import com.deepread.data.db.entity.Highlight
 import com.deepread.data.db.entity.Note
 import com.deepread.data.db.entity.ReadingProgress
 import com.deepread.domain.repository.BookRepository
@@ -37,6 +39,7 @@ class ReaderViewModel @Inject constructor(
     private val chapterDao: ChapterDao,
     private val bookmarkDao: BookmarkDao,
     private val noteDao: NoteDao,
+    private val highlightDao: HighlightDao,
     private val readingProgressDao: ReadingProgressDao,
     private val displaySettingsRepository: DisplaySettingsRepository,
     private val ttsManager: TtsManager
@@ -223,8 +226,8 @@ class ReaderViewModel @Inject constructor(
     fun addBookmark() {
         val state = _uiState.value
         val chapterIndex = state.currentChapterIndex
-        val paragraphIndex = state.restoreParagraphIndex
-        val charOffset = state.restoreScrollOffset
+        val paragraphIndex = _currentScrollParagraphIndex
+        val charOffset = 0
         viewModelScope.launch {
             bookmarkDao.insert(
                 Bookmark(
@@ -246,13 +249,16 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun jumpToBookmark(bookmark: Bookmark) {
-        loadChapter(bookmark.chapterIndex)
-        // 设置恢复位置
+        val chapter = _uiState.value.chapters.getOrNull(bookmark.chapterIndex) ?: return
         _uiState.value = _uiState.value.copy(
+            currentChapterIndex = bookmark.chapterIndex,
+            currentChapter = chapter,
+            restoreChapterIndex = bookmark.chapterIndex,
             restoreParagraphIndex = bookmark.paragraphIndex,
-            restoreScrollOffset = 0,
+            restoreScrollOffset = bookmark.charOffset,
             showBookmarkList = false
         )
+        saveProgress(bookmark.chapterIndex, bookmark.paragraphIndex, bookmark.charOffset)
     }
 
     fun toggleTts() {
@@ -353,16 +359,18 @@ class ReaderViewModel @Inject constructor(
         val state = _uiState.value
         if (state.noteSelectedText.isBlank()) return
         viewModelScope.launch {
-            noteDao.insert(
+            val noteId = noteDao.insert(
                 Note(
                     bookId = bookId,
                     chapterIndex = state.currentChapterIndex,
-                    paragraphIndex = state.restoreParagraphIndex,
-                    charOffset = state.restoreScrollOffset,
+                    paragraphIndex = _currentScrollParagraphIndex,
+                    charOffset = 0,
                     selectedText = state.noteSelectedText,
                     noteContent = noteContent
                 )
             )
+            // 笔记保存后自动添加绿色划线
+            addHighlightForNote(state.noteSelectedText, noteId)
             closeNoteDialog()
         }
     }
@@ -392,12 +400,89 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun jumpToNote(note: Note) {
-        loadChapter(note.chapterIndex)
+        val chapter = _uiState.value.chapters.getOrNull(note.chapterIndex) ?: return
         _uiState.value = _uiState.value.copy(
+            currentChapterIndex = note.chapterIndex,
+            currentChapter = chapter,
+            restoreChapterIndex = note.chapterIndex,
             restoreParagraphIndex = note.paragraphIndex,
             restoreScrollOffset = note.charOffset,
             showNoteList = false
         )
+        saveProgress(note.chapterIndex, note.paragraphIndex, note.charOffset)
+    }
+
+    // 划线功能
+    fun addHighlight(selectedText: String, color: String = "red") {
+        val state = _uiState.value
+        val chapterContent = state.currentChapter?.content ?: return
+        val paragraphs = chapterContent.split(Regex("\n{2,}")).filter { it.isNotBlank() }
+        val paragraphIndex = _currentScrollParagraphIndex
+        val paragraph = paragraphs.getOrNull(paragraphIndex) ?: return
+        val startOffset = paragraph.indexOf(selectedText)
+        if (startOffset < 0) return
+
+        viewModelScope.launch {
+            highlightDao.insert(
+                Highlight(
+                    bookId = bookId,
+                    chapterIndex = state.currentChapterIndex,
+                    paragraphIndex = paragraphIndex,
+                    startOffset = startOffset,
+                    endOffset = startOffset + selectedText.length,
+                    selectedText = selectedText,
+                    color = color
+                )
+            )
+            loadHighlights()
+        }
+    }
+
+    fun addHighlightForNote(selectedText: String, noteId: Long) {
+        val state = _uiState.value
+        val chapterContent = state.currentChapter?.content ?: return
+        val paragraphs = chapterContent.split(Regex("\n{2,}")).filter { it.isNotBlank() }
+        val paragraphIndex = _currentScrollParagraphIndex
+        val paragraph = paragraphs.getOrNull(paragraphIndex) ?: return
+        val startOffset = paragraph.indexOf(selectedText)
+        if (startOffset < 0) return
+
+        viewModelScope.launch {
+            highlightDao.insert(
+                Highlight(
+                    bookId = bookId,
+                    chapterIndex = state.currentChapterIndex,
+                    paragraphIndex = paragraphIndex,
+                    startOffset = startOffset,
+                    endOffset = startOffset + selectedText.length,
+                    selectedText = selectedText,
+                    color = "green",
+                    noteId = noteId
+                )
+            )
+            loadHighlights()
+        }
+    }
+
+    fun deleteHighlight(highlight: Highlight) {
+        viewModelScope.launch {
+            highlightDao.delete(highlight)
+            loadHighlights()
+        }
+    }
+
+    fun loadHighlights() {
+        viewModelScope.launch {
+            highlightDao.getHighlightsByBookId(bookId).collect { highlights ->
+                _uiState.value = _uiState.value.copy(highlights = highlights)
+            }
+        }
+    }
+
+    fun getHighlightsForParagraph(chapterIndex: Int, paragraphIndex: Int): List<Highlight> {
+        return _uiState.value.highlights.filter {
+            it.chapterIndex == chapterIndex && it.paragraphIndex == paragraphIndex
+        }
     }
 
     override fun onCleared() {
@@ -423,5 +508,6 @@ data class ReaderUiState(
     val showNoteDialog: Boolean = false,
     val noteSelectedText: String = "",
     val notes: List<Note> = emptyList(),
-    val showNoteList: Boolean = false
+    val showNoteList: Boolean = false,
+    val highlights: List<Highlight> = emptyList()
 )
