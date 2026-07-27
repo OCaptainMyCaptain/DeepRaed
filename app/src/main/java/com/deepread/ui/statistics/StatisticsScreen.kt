@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -27,8 +26,12 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -37,10 +40,8 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.deepread.data.repository.DailyStat
 import com.deepread.data.repository.MonthlyStat
+import com.deepread.data.repository.YearlyStat
 import com.deepread.ui.theme.StatisticsColor
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,17 +89,7 @@ fun StatisticsScreen(
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                item {
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-
-                // 今日时长卡片
-                item {
-                    TodayDurationCard(
-                        durationSeconds = uiState.todayDurationSeconds,
-                        consecutiveDays = uiState.consecutiveDays
-                    )
-                }
+                item { Spacer(modifier = Modifier.height(8.dp)) }
 
                 // 时间范围选择
                 item {
@@ -108,83 +99,84 @@ fun StatisticsScreen(
                     )
                 }
 
+                // 统计信息卡片
+                item {
+                    StatsInfoCard(uiState = uiState)
+                }
+
                 // 图表
                 item {
                     when (uiState.selectedTimeRange) {
                         TimeRange.WEEK -> WeeklyChart(stats = uiState.weeklyStats)
                         TimeRange.MONTH -> MonthlyChart(stats = uiState.monthlyStats)
-                        TimeRange.YEAR -> YearlyChart(stats = uiState.yearlyStats)
-                    }
-                }
-
-                // 单书时长列表
-                if (uiState.bookStats.isNotEmpty()) {
-                    item {
-                        Text(
-                            text = "书籍阅读时长",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                        TimeRange.YEAR -> YearlyChart(
+                            stats = uiState.yearlyStats,
+                            onBarClick = { stat ->
+                                viewModel.selectMonth(stat.month)
+                            }
                         )
-                    }
-
-                    items(uiState.bookStats) { bookStat ->
-                        BookDurationItem(
-                            bookTitle = bookStat.bookTitle,
-                            durationSeconds = bookStat.durationSeconds
+                        TimeRange.TOTAL -> TotalChart(
+                            stats = uiState.totalYearlyStats,
+                            onBarClick = { stat ->
+                                viewModel.selectYear(stat.year)
+                            }
                         )
                     }
                 }
 
-                item {
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
+                item { Spacer(modifier = Modifier.height(16.dp)) }
             }
         }
     }
 }
 
 @Composable
-fun TodayDurationCard(
-    durationSeconds: Int,
-    consecutiveDays: Int
-) {
+fun StatsInfoCard(uiState: StatisticsUiState) {
+    val duration = when (uiState.selectedTimeRange) {
+        TimeRange.WEEK -> uiState.weeklyStats.sumOf { it.durationSeconds }
+        TimeRange.MONTH -> uiState.monthlyStats.sumOf { it.durationSeconds }
+        TimeRange.YEAR -> uiState.yearlyStats.sumOf { it.durationSeconds }
+        TimeRange.TOTAL -> uiState.totalDurationSeconds
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = StatisticsColor.primary
-        )
+        colors = CardDefaults.cardColors(containerColor = StatisticsColor.primary)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(20.dp)
         ) {
+            // 阅读时长
             Text(
-                text = "今日阅读",
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = formatDuration(durationSeconds),
-                style = MaterialTheme.typography.headlineLarge,
+                text = formatDuration(duration),
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            // 统计信息网格
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                StatItem(
-                    label = "连续打卡",
-                    value = "${consecutiveDays}天",
+                StatsItem(
+                    label = "读过",
+                    value = "${uiState.readBookCount}本",
+                    color = Color.White
+                )
+                StatsItem(
+                    label = "阅读",
+                    value = "${uiState.readDayCount}天",
+                    color = Color.White
+                )
+                StatsItem(
+                    label = "笔记",
+                    value = "${uiState.noteCount}条",
                     color = Color.White
                 )
             }
@@ -193,7 +185,7 @@ fun TodayDurationCard(
 }
 
 @Composable
-fun StatItem(
+fun StatsItem(
     label: String,
     value: String,
     color: Color
@@ -203,7 +195,7 @@ fun StatItem(
     ) {
         Text(
             text = value,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = color
         )
@@ -230,6 +222,7 @@ fun TimeRangeSelector(
                 TimeRange.WEEK -> "周"
                 TimeRange.MONTH -> "月"
                 TimeRange.YEAR -> "年"
+                TimeRange.TOTAL -> "总"
             }
 
             Text(
@@ -255,50 +248,20 @@ fun WeeklyChart(stats: List<DailyStat>) {
     val maxDuration = stats.maxOf { it.durationSeconds }.coerceAtLeast(1)
     val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
+    ChartCard(title = "本周阅读时长") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(150.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.Bottom
         ) {
-            Text(
-                text = "本周阅读时长",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                stats.forEachIndexed { index, stat ->
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(24.dp)
-                                .height((stat.durationSeconds.toFloat() / maxDuration * 120).dp)
-                                .background(
-                                    color = StatisticsColor.primary,
-                                    shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)
-                                )
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = dayNames.getOrElse(index) { "" },
-                            style = MaterialTheme.typography.labelSmall,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
+            stats.forEachIndexed { index, stat ->
+                BarItem(
+                    value = stat.durationSeconds,
+                    maxValue = maxDuration,
+                    label = dayNames.getOrElse(index) { "" }
+                )
             }
         }
     }
@@ -309,57 +272,45 @@ fun MonthlyChart(stats: List<DailyStat>) {
     if (stats.isEmpty()) return
 
     val maxDuration = stats.maxOf { it.durationSeconds }.coerceAtLeast(1)
-    // 每3天显示一个柱子，共10个柱子
-    val chunkedStats = stats.chunked(3)
+    val daysInMonth = stats.size
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
+    ChartCard(title = "本月阅读时长") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(150.dp),
+            verticalAlignment = Alignment.Bottom
         ) {
-            Text(
-                text = "本月阅读时长",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
+            stats.forEachIndexed { index, stat ->
+                // 只显示5、10、15、20、25、30或最后一天
+                val day = index + 1
+                val showLabel = day == 1 || day % 5 == 0 || day == daysInMonth
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                chunkedStats.forEach { chunk ->
-                    val avgDuration = chunk.map { it.durationSeconds }.average().toInt()
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(150.dp),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.weight(1f)
+                        verticalArrangement = Arrangement.Bottom
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(16.dp)
-                                .height((avgDuration.toFloat() / maxDuration * 120).dp)
-                                .background(
-                                    color = StatisticsColor.primary,
-                                    shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)
-                                )
+                                .width(8.dp)
+                                .height((stat.durationSeconds.toFloat() / maxDuration * 120).dp)
+                                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                .background(StatisticsColor.primary)
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = try {
-                                val day = chunk.first().date.takeLast(2).toInt()
-                                "${day}日"
-                            } catch (e: Exception) {
-                                ""
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            textAlign = TextAlign.Center
-                        )
+                        if (showLabel) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "$day",
+                                style = MaterialTheme.typography.labelSmall,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             }
@@ -368,26 +319,17 @@ fun MonthlyChart(stats: List<DailyStat>) {
 }
 
 @Composable
-fun YearlyChart(stats: List<MonthlyStat>) {
+fun YearlyChart(
+    stats: List<MonthlyStat>,
+    onBarClick: (MonthlyStat) -> Unit = {}
+) {
     if (stats.isEmpty()) return
 
     val maxDuration = stats.maxOf { it.durationSeconds }.coerceAtLeast(1)
+    var selectedStat by remember { mutableStateOf<MonthlyStat?>(null) }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
-        ) {
-            Text(
-                text = "本年阅读时长",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
+    ChartCard(title = "本年阅读时长") {
+        Box(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -396,58 +338,157 @@ fun YearlyChart(stats: List<MonthlyStat>) {
                 verticalAlignment = Alignment.Bottom
             ) {
                 stats.forEach { stat ->
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(16.dp)
-                                .height((stat.durationSeconds.toFloat() / maxDuration * 120).dp)
-                                .background(
-                                    color = StatisticsColor.primary,
-                                    shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)
-                                )
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stat.month.takeLast(2) + "月",
-                            style = MaterialTheme.typography.labelSmall,
-                            textAlign = TextAlign.Center
-                        )
-                    }
+                    val month = stat.month.takeLast(2).toIntOrNull() ?: 0
+                    BarItem(
+                        value = stat.durationSeconds,
+                        maxValue = maxDuration,
+                        label = "$month",
+                        onClick = {
+                            selectedStat = if (selectedStat == stat) null else stat
+                        }
+                    )
                 }
+            }
+
+            // 显示详情弹窗
+            selectedStat?.let { stat ->
+                val month = stat.month.takeLast(2).toIntOrNull() ?: 0
+                TooltipPopup(
+                    text = "${month}月\n${formatDuration(stat.durationSeconds)}",
+                    onClick = {
+                        onBarClick(stat)
+                        selectedStat = null
+                    },
+                    onDismiss = { selectedStat = null }
+                )
             }
         }
     }
 }
 
 @Composable
-fun BookDurationItem(
-    bookTitle: String,
-    durationSeconds: Int
+fun TotalChart(
+    stats: List<YearlyStat>,
+    onBarClick: (YearlyStat) -> Unit = {}
+) {
+    if (stats.isEmpty()) return
+
+    val maxDuration = stats.maxOf { it.durationSeconds }.coerceAtLeast(1)
+    var selectedStat by remember { mutableStateOf<YearlyStat?>(null) }
+
+    ChartCard(title = "总阅读时长") {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(150.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                stats.forEach { stat ->
+                    BarItem(
+                        value = stat.durationSeconds,
+                        maxValue = maxDuration,
+                        label = stat.year,
+                        onClick = {
+                            selectedStat = if (selectedStat == stat) null else stat
+                        }
+                    )
+                }
+            }
+
+            // 显示详情弹窗
+            selectedStat?.let { stat ->
+                TooltipPopup(
+                    text = "${stat.year}年\n${formatDuration(stat.durationSeconds)}",
+                    onClick = {
+                        onBarClick(stat)
+                        selectedStat = null
+                    },
+                    onDismiss = { selectedStat = null }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ChartCard(
+    title: String,
+    content: @Composable () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp)
+        shape = RoundedCornerShape(12.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.padding(16.dp)
         ) {
             Text(
-                text = bookTitle,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = formatDuration(durationSeconds),
-                style = MaterialTheme.typography.bodyMedium,
-                color = StatisticsColor.primary,
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+fun BarItem(
+    value: Int,
+    maxValue: Int,
+    label: String,
+    onClick: (() -> Unit)? = null
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = if (onClick != null) Modifier.clickable { onClick() } else Modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .width(24.dp)
+                .height((value.toFloat() / maxValue * 120).dp)
+                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                .background(StatisticsColor.primary)
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+fun TooltipPopup(
+    text: String,
+    onClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            modifier = Modifier
+                .clickable { onClick() }
+                .padding(horizontal = 32.dp),
+            shape = RoundedCornerShape(8.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = Color.Black.copy(alpha = 0.8f)
+            )
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center
             )
         }
     }

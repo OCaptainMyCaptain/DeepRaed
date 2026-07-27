@@ -2,6 +2,7 @@ package com.deepread.data.repository
 
 import com.deepread.data.db.dao.ReadingDurationDao
 import com.deepread.data.db.dao.BookDurationSummary
+import com.deepread.data.db.dao.YearlyStatSummary
 import com.deepread.data.db.entity.ReadingDuration
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -126,6 +127,24 @@ class ReadingDurationRepository @Inject constructor(
             BookDuration(summary.bookId, summary.durationSeconds)
         }
     }
+
+    suspend fun getReadBookCount(): Int {
+        return readingDurationDao.getReadBookCount()
+    }
+
+    suspend fun getReadDayCount(): Int {
+        return readingDurationDao.getReadDayCount()
+    }
+
+    suspend fun getTotalYearlyStats(): List<YearlyStat> {
+        return readingDurationDao.getYearlyStatsAll().map { summary ->
+            YearlyStat(summary.year, summary.durationSeconds)
+        }
+    }
+
+    suspend fun getTotalDuration(): Int {
+        return readingDurationDao.getTotalDuration() ?: 0
+    }
 }
 
 data class DailyStat(
@@ -135,6 +154,11 @@ data class DailyStat(
 
 data class MonthlyStat(
     val month: String,
+    val durationSeconds: Int
+)
+
+data class YearlyStat(
+    val year: String,
     val durationSeconds: Int
 )
 

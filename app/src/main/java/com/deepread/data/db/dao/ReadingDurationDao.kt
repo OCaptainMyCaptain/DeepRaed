@@ -25,9 +25,26 @@ interface ReadingDurationDao {
 
     @Query("SELECT bookId, SUM(durationSeconds) as durationSeconds FROM reading_duration GROUP BY bookId")
     suspend fun getAllBookDurations(): List<BookDurationSummary>
+
+    @Query("SELECT COUNT(DISTINCT bookId) FROM reading_duration")
+    suspend fun getReadBookCount(): Int
+
+    @Query("SELECT COUNT(DISTINCT date) FROM reading_duration")
+    suspend fun getReadDayCount(): Int
+
+    @Query("SELECT year, SUM(durationSeconds) as durationSeconds FROM (SELECT SUBSTR(date, 1, 4) as year, durationSeconds FROM reading_duration) GROUP BY year ORDER BY year")
+    suspend fun getYearlyStatsAll(): List<YearlyStatSummary>
+
+    @Query("SELECT SUM(durationSeconds) FROM reading_duration")
+    suspend fun getTotalDuration(): Int?
 }
 
 data class BookDurationSummary(
     val bookId: Long,
+    val durationSeconds: Int
+)
+
+data class YearlyStatSummary(
+    val year: String,
     val durationSeconds: Int
 )

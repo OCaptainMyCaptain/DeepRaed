@@ -21,4 +21,7 @@ interface NoteDao {
 
     @Delete
     suspend fun delete(note: Note)
+
+    @Query("SELECT COUNT(*) FROM notes")
+    suspend fun getNoteCount(): Int
 }
