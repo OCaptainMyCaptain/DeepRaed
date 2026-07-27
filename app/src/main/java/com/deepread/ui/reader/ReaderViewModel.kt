@@ -102,19 +102,6 @@ class ReaderViewModel @Inject constructor(
         idleDetector.start()
     }
 
-    override fun onCleared() {
-        super.onCleared()
-        // 保存阅读时长
-        val elapsedSeconds = readingTimer.getElapsedSeconds()
-        if (elapsedSeconds > 0) {
-            viewModelScope.launch {
-                readingDurationRepository.addDuration(bookId, elapsedSeconds)
-            }
-        }
-        readingTimer.pause()
-        idleDetector.stop()
-    }
-
     private fun loadBook() {
         viewModelScope.launch {
             val book = bookRepository.getBookById(bookId) ?: return@launch
@@ -587,6 +574,15 @@ class ReaderViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        // 保存阅读时长
+        val elapsedSeconds = readingTimer.getElapsedSeconds()
+        if (elapsedSeconds > 0) {
+            viewModelScope.launch {
+                readingDurationRepository.addDuration(bookId, elapsedSeconds)
+            }
+        }
+        readingTimer.pause()
+        idleDetector.stop()
         ttsManager.shutdown()
     }
 }
