@@ -87,9 +87,13 @@ class ReaderViewModel @Inject constructor(
             }
         }
 
-        // 初始化计时器
-        readingTimer.setOnTickListener { elapsedSeconds ->
-            // 每秒更新，但不需要保存到UI状态
+        // 初始化计时器，暂停时自动保存时长
+        readingTimer.setOnPauseSaveListener { elapsedSeconds ->
+            if (elapsedSeconds > 0) {
+                viewModelScope.launch {
+                    readingDurationRepository.addDuration(bookId, elapsedSeconds)
+                }
+            }
         }
 
         // 初始化闲置检测
@@ -574,14 +578,7 @@ class ReaderViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
-        // 保存阅读时长
-        val elapsedSeconds = readingTimer.getElapsedSeconds()
-        if (elapsedSeconds > 0) {
-            viewModelScope.launch {
-                readingDurationRepository.addDuration(bookId, elapsedSeconds)
-            }
-        }
-        readingTimer.pause()
+        readingTimer.pause()  // pause时会自动保存时长
         idleDetector.stop()
         ttsManager.shutdown()
     }

@@ -253,8 +253,7 @@ fun WeeklyChart(stats: List<DailyStat>) {
     if (stats.isEmpty()) return
 
     val maxDuration = stats.maxOf { it.durationSeconds }.coerceAtLeast(1)
-    val dateFormat = SimpleDateFormat("MM/dd", Locale.getDefault())
-    val dayFormat = SimpleDateFormat("E", Locale.getDefault())
+    val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -278,7 +277,7 @@ fun WeeklyChart(stats: List<DailyStat>) {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.Bottom
             ) {
-                stats.forEach { stat ->
+                stats.forEachIndexed { index, stat ->
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.weight(1f)
@@ -294,12 +293,7 @@ fun WeeklyChart(stats: List<DailyStat>) {
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = try {
-                                val date = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).parse(stat.date)
-                                dayFormat.format(date)
-                            } catch (e: Exception) {
-                                ""
-                            },
+                            text = dayNames.getOrElse(index) { "" },
                             style = MaterialTheme.typography.labelSmall,
                             textAlign = TextAlign.Center
                         )
@@ -315,6 +309,8 @@ fun MonthlyChart(stats: List<DailyStat>) {
     if (stats.isEmpty()) return
 
     val maxDuration = stats.maxOf { it.durationSeconds }.coerceAtLeast(1)
+    // 每3天显示一个柱子，共10个柱子
+    val chunkedStats = stats.chunked(3)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -338,8 +334,7 @@ fun MonthlyChart(stats: List<DailyStat>) {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.Bottom
             ) {
-                // 每5天显示一个柱子
-                stats.chunked(5).forEach { chunk ->
+                chunkedStats.forEach { chunk ->
                     val avgDuration = chunk.map { it.durationSeconds }.average().toInt()
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -356,7 +351,12 @@ fun MonthlyChart(stats: List<DailyStat>) {
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "${chunk.first().date.takeLast(2)}-${chunk.last().date.takeLast(2)}",
+                            text = try {
+                                val day = chunk.first().date.takeLast(2).toInt()
+                                "${day}日"
+                            } catch (e: Exception) {
+                                ""
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             textAlign = TextAlign.Center
                         )

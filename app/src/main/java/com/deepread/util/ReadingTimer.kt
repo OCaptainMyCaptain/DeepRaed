@@ -18,12 +18,17 @@ class ReadingTimer @Inject constructor() : DefaultLifecycleObserver {
     private var isRunning = false
     private var timer: Timer? = null
     private var onTick: ((Int) -> Unit)? = null
+    private var onPauseSave: ((Int) -> Unit)? = null
 
     val currentDate: String
         get() = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
 
     fun setOnTickListener(listener: (Int) -> Unit) {
         onTick = listener
+    }
+
+    fun setOnPauseSaveListener(listener: (Int) -> Unit) {
+        onPauseSave = listener
     }
 
     fun start() {
@@ -36,9 +41,15 @@ class ReadingTimer @Inject constructor() : DefaultLifecycleObserver {
 
     fun pause() {
         if (isRunning) {
-            elapsedSeconds += ((System.currentTimeMillis() - startTime) / 1000).toInt()
+            val seconds = ((System.currentTimeMillis() - startTime) / 1000).toInt()
+            elapsedSeconds += seconds
             isRunning = false
             stopTimer()
+            // 每次暂停时保存时长
+            if (elapsedSeconds > 0) {
+                onPauseSave?.invoke(elapsedSeconds)
+                elapsedSeconds = 0
+            }
         }
     }
 
