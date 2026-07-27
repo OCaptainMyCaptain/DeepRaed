@@ -351,7 +351,8 @@ class ReaderViewModel @Inject constructor(
     fun closeNoteDialog() {
         _uiState.value = _uiState.value.copy(
             showNoteDialog = false,
-            noteSelectedText = ""
+            noteSelectedText = "",
+            editingNote = null
         )
     }
 
@@ -396,6 +397,25 @@ class ReaderViewModel @Inject constructor(
     fun deleteNote(note: Note) {
         viewModelScope.launch {
             noteDao.delete(note)
+            // 删除关联的划线
+            highlightDao.deleteByNoteId(note.id)
+            loadHighlights()
+        }
+    }
+
+    fun editNote(note: Note) {
+        _uiState.value = _uiState.value.copy(
+            showNoteDialog = true,
+            noteSelectedText = note.selectedText,
+            editingNote = note
+        )
+    }
+
+    fun updateNote(noteContent: String) {
+        val note = _uiState.value.editingNote ?: return
+        viewModelScope.launch {
+            noteDao.update(note.copy(noteContent = noteContent, updateTime = System.currentTimeMillis()))
+            closeNoteDialog()
         }
     }
 
@@ -507,6 +527,7 @@ data class ReaderUiState(
     val bookmarks: List<Bookmark> = emptyList(),
     val showNoteDialog: Boolean = false,
     val noteSelectedText: String = "",
+    val editingNote: Note? = null,  // 非null表示编辑模式
     val notes: List<Note> = emptyList(),
     val showNoteList: Boolean = false,
     val highlights: List<Highlight> = emptyList()

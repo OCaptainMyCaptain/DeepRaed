@@ -278,9 +278,18 @@ fun ReaderScreen(
 
                     // 笔记对话框
                     if (uiState.showNoteDialog) {
+                        val editingNote = uiState.editingNote
                         NoteDialog(
                             selectedText = uiState.noteSelectedText,
-                            onSave = { noteContent -> viewModel.saveNote(noteContent) },
+                            initialContent = editingNote?.noteContent ?: "",
+                            isEditMode = editingNote != null,
+                            onSave = { noteContent ->
+                                if (editingNote != null) {
+                                    viewModel.updateNote(noteContent)
+                                } else {
+                                    viewModel.saveNote(noteContent)
+                                }
+                            },
                             onDismiss = { viewModel.closeNoteDialog() }
                         )
                     }
@@ -291,6 +300,7 @@ fun ReaderScreen(
                             notes = uiState.notes,
                             chapters = uiState.chapters,
                             onNoteClick = { note -> viewModel.jumpToNote(note) },
+                            onNoteEdit = { note -> viewModel.editNote(note) },
                             onDeleteNote = { note -> viewModel.deleteNote(note) },
                             onDismiss = { viewModel.closeNoteList() }
                         )

@@ -41,6 +41,7 @@ fun NoteListSheet(
     notes: List<Note>,
     chapters: List<com.deepread.data.db.entity.Chapter>,
     onNoteClick: (Note) -> Unit,
+    onNoteEdit: (Note) -> Unit,
     onDeleteNote: (Note) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -85,7 +86,7 @@ fun NoteListSheet(
                         NoteItem(
                             note = note,
                             chapterTitle = chapters.getOrNull(note.chapterIndex)?.title,
-                            onClick = { onNoteClick(note) },
+                            onClick = { onNoteEdit(note) },
                             onDelete = { onDeleteNote(note) }
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))

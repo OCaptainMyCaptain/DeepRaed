@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -25,16 +24,18 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun NoteDialog(
     selectedText: String,
+    initialContent: String = "",
+    isEditMode: Boolean = false,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var noteContent by remember { mutableStateOf("") }
+    var noteContent by remember { mutableStateOf(initialContent) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "添加笔记",
+                text = if (isEditMode) "编辑笔记" else "添加笔记",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -81,7 +82,7 @@ fun NoteDialog(
                 onClick = { onSave(noteContent) },
                 enabled = noteContent.isNotBlank()
             ) {
-                Text("保存")
+                Text(if (isEditMode) "更新" else "保存")
             }
         },
         dismissButton = {
