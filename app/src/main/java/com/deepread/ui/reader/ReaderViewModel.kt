@@ -331,6 +331,16 @@ class ReaderViewModel @Inject constructor(
         idleDetector.onTouchEvent(event)
     }
 
+    fun onResume() {
+        readingTimer.start()
+        idleDetector.resume()
+    }
+
+    fun onPause() {
+        readingTimer.pause()  // pause 时会自动保存时长
+        idleDetector.pause()
+    }
+
     private fun loadTtsForCurrentChapter(startFromParagraph: Int = 0) {
         val chapter = _uiState.value.currentChapter
         if (chapter == null) {
