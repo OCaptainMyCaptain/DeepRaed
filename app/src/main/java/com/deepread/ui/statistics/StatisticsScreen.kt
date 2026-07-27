@@ -305,6 +305,9 @@ fun WeeklyChart(stats: List<DailyStat>) {
 fun MonthlyChart(stats: List<DailyStat>) {
     if (stats.isEmpty()) return
 
+    // 调试：打印前5个stat的date
+    android.util.Log.d("MonthlyChart", "stats size=${stats.size}, first5=${stats.take(5).map { it.date }}")
+
     val maxDuration = stats.maxOf { it.durationSeconds }.coerceAtLeast(1)
     val calendar = java.util.Calendar.getInstance()
     val daysInMonth = calendar.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
@@ -357,7 +360,7 @@ fun MonthlyChart(stats: List<DailyStat>) {
                         if (showLabel) {
                             Text(
                                 text = "$day",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                 textAlign = TextAlign.Center,
                                 maxLines = 1
                             )
