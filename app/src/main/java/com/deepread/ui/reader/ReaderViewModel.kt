@@ -80,9 +80,12 @@ class ReaderViewModel @Inject constructor(
                     lastSentenceIndex = state.currentSentenceIndex
                     _scrollToItem.value = state.highlightParagraphIndex
                 }
-                // TTS暂停时通知闲置检测
-                if (!state.isPlaying) {
-                    idleDetector.onTtsPaused()
+                // TTS播放时暂停闲置检测，TTS停止时恢复
+                if (state.isPlaying) {
+                    idleDetector.pause()
+                    readingTimer.start() // 确保TTS播放时时长计时器运行
+                } else {
+                    idleDetector.resume()
                 }
             }
         }

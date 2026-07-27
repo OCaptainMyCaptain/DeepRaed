@@ -49,6 +49,18 @@ class StatisticsViewModel @Inject constructor(
                 val totalDuration = readingDurationRepository.getTotalDuration()
                 val noteCount = noteDao.getNoteCount()
 
+                // 获取书籍信息
+                val books = bookRepository.getAllBooksList()
+                val bookMap = books.associateBy { it.id }
+
+                val bookStats = bookDurations.map { bookDuration ->
+                    BookStat(
+                        bookId = bookDuration.bookId,
+                        bookTitle = bookMap[bookDuration.bookId]?.title ?: "未知书籍",
+                        durationSeconds = bookDuration.durationSeconds
+                    )
+                }.sortedByDescending { it.durationSeconds }
+
                 _uiState.value = StatisticsUiState(
                     isLoading = false,
                     todayDurationSeconds = todayDuration,
@@ -57,7 +69,7 @@ class StatisticsViewModel @Inject constructor(
                     monthlyStats = monthlyStats,
                     yearlyStats = yearlyStats,
                     totalYearlyStats = totalYearlyStats,
-                    bookStats = bookDurations.map { BookStat(it.bookId, "", it.durationSeconds) },
+                    bookStats = bookStats,
                     readBookCount = readBookCount,
                     readDayCount = readDayCount,
                     totalDurationSeconds = totalDuration,

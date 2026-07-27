@@ -66,11 +66,12 @@ class ReadingDurationRepository @Inject constructor(
     suspend fun getMonthlyStats(): List<DailyStat> {
         val stats = mutableListOf<DailyStat>()
         val calendar = Calendar.getInstance()
+        val year = calendar.get(Calendar.YEAR)
+        val month = calendar.get(Calendar.MONTH) + 1
+        val daysInMonth = calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
 
-        for (i in 29 downTo 0) {
-            val cal = Calendar.getInstance()
-            cal.add(Calendar.DAY_OF_YEAR, -i)
-            val date = dateFormat.format(cal.time)
+        for (day in 1..daysInMonth) {
+            val date = String.format("%04d-%02d-%02d", year, month, day)
             val duration = readingDurationDao.getTotalDurationForDate(date) ?: 0
             stats.add(DailyStat(date, duration))
         }
@@ -80,21 +81,20 @@ class ReadingDurationRepository @Inject constructor(
 
     suspend fun getYearlyStats(): List<MonthlyStat> {
         val stats = mutableListOf<MonthlyStat>()
-        val monthFormat = SimpleDateFormat("yyyy-MM", Locale.getDefault())
+        val calendar = Calendar.getInstance()
+        val year = calendar.get(Calendar.YEAR)
 
-        for (i in 11 downTo 0) {
-            val cal = Calendar.getInstance()
-            cal.add(Calendar.MONTH, -i)
-            val month = monthFormat.format(cal.time)
+        for (month in 1..12) {
+            val monthStr = String.format("%04d-%02d", year, month)
 
             // 获取该月所有日期的时长
             val allDates = readingDurationDao.getAllDates()
-            val monthDates = allDates.filter { it.startsWith(month) }
+            val monthDates = allDates.filter { it.startsWith(monthStr) }
             val totalDuration = monthDates.sumOf { date ->
                 readingDurationDao.getTotalDurationForDate(date) ?: 0
             }
 
-            stats.add(MonthlyStat(month, totalDuration))
+            stats.add(MonthlyStat(monthStr, totalDuration))
         }
 
         return stats

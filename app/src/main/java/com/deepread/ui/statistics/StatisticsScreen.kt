@@ -50,6 +50,20 @@ fun StatisticsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
+    // 生命周期监听：onResume 时刷新数据
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                viewModel.loadStatistics()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -246,7 +260,6 @@ fun WeeklyChart(stats: List<DailyStat>) {
     if (stats.isEmpty()) return
 
     val maxDuration = stats.maxOf { it.durationSeconds }.coerceAtLeast(1)
-    val dayNames = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
 
     ChartCard(title = "本周阅读时长") {
         Row(
@@ -256,11 +269,12 @@ fun WeeklyChart(stats: List<DailyStat>) {
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.Bottom
         ) {
-            stats.forEachIndexed { index, stat ->
+            stats.forEach { stat ->
+                val day = stat.date.takeLast(2).toIntOrNull() ?: 0
                 BarItem(
                     value = stat.durationSeconds,
                     maxValue = maxDuration,
-                    label = dayNames.getOrElse(index) { "" }
+                    label = "$day"
                 )
             }
         }
@@ -272,7 +286,10 @@ fun MonthlyChart(stats: List<DailyStat>) {
     if (stats.isEmpty()) return
 
     val maxDuration = stats.maxOf { it.durationSeconds }.coerceAtLeast(1)
-    val daysInMonth = stats.size
+    // 获取本月实际天数
+    val calendar = java.util.Calendar.getInstance()
+    val daysInMonth = calendar.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+    val currentDay = calendar.get(java.util.Calendar.DAY_OF_MONTH)
 
     ChartCard(title = "本月阅读时长") {
         Row(
@@ -282,8 +299,9 @@ fun MonthlyChart(stats: List<DailyStat>) {
             verticalAlignment = Alignment.Bottom
         ) {
             stats.forEachIndexed { index, stat ->
-                // 只显示5、10、15、20、25、30或最后一天
-                val day = index + 1
+                // 从日期字符串提取实际日期
+                val day = stat.date.takeLast(2).toIntOrNull() ?: (index + 1)
+                // 显示1、5、10、15、20、25、30或最后一天
                 val showLabel = day == 1 || day % 5 == 0 || day == daysInMonth
 
                 Box(
