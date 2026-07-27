@@ -17,7 +17,18 @@ data class TtsState(
     val currentSentenceIndex: Int = 0,
     val totalSentences: Int = 0,
     val speed: Float = 1.0f,
-    val currentSentence: String = ""
+    val currentSentence: String = "",
+    // 高亮信息
+    val highlightParagraphIndex: Int = -1,  // allItems 中的段落索引
+    val highlightStartOffset: Int = -1,     // 段落内起始偏移
+    val highlightEndOffset: Int = -1        // 段落内结束偏移
+)
+
+data class SentenceMapping(
+    val sentenceIndex: Int,
+    val paragraphIndex: Int,  // 在 paragraphs 列表中的索引（非 allItems 索引）
+    val startOffset: Int,     // 段落内起始偏移
+    val endOffset: Int        // 段落内结束偏移
 )
 
 class TtsManager(context: Context) {
@@ -30,6 +41,7 @@ class TtsManager(context: Context) {
     private var timerRunnable: Runnable? = null
     private var fallbackHandler: Handler? = null
     private var fallbackRunnable: Runnable? = null
+    private var sentenceMappings: List<SentenceMapping> = emptyList()
 
     private val _state = MutableStateFlow(TtsState())
     val state: StateFlow<TtsState> = _state.asStateFlow()
@@ -60,11 +72,66 @@ class TtsManager(context: Context) {
         }
     }
 
-    fun loadSentences(newSentences: List<String>, startIndex: Int = 0) {
-        Log.d("TtsManager", "loadSentences: ${newSentences.size} sentences, startIndex=$startIndex")
+    /**
+     * @param newSentences TTS 句子列表
+     * @param startIndex 起始句子索引
+     * @param paragraphs 段落文本列表（按 \n\n 分割），用于建立句子→段落映射
+     */
+    fun loadSentences(
+        newSentences: List<String>,
+        startIndex: Int = 0,
+        paragraphs: List<String> = emptyList()
+    ) {
+        Log.d("TtsManager", "loadSentences: ${newSentences.size} sentences, startIndex=$startIndex, paragraphs=${paragraphs.size}")
         sentences = newSentences
         currentIndex = startIndex.coerceIn(0, maxOf(0, sentences.size - 1))
-        _state.value = TtsState(totalSentences = sentences.size, currentSentenceIndex = currentIndex)
+        sentenceMappings = buildSentenceMappings(newSentences, paragraphs)
+        _state.value = TtsState(
+            totalSentences = sentences.size,
+            currentSentenceIndex = currentIndex,
+            highlightParagraphIndex = sentenceMappings.getOrElse(currentIndex) { null }?.paragraphIndex ?: -1,
+            highlightStartOffset = sentenceMappings.getOrElse(currentIndex) { null }?.startOffset ?: -1,
+            highlightEndOffset = sentenceMappings.getOrElse(currentIndex) { null }?.endOffset ?: -1
+        )
+    }
+
+    fun getSentenceMappings(): List<SentenceMapping> = sentenceMappings
+
+    private fun buildSentenceMappings(
+        sentences: List<String>,
+        paragraphs: List<String>
+    ): List<SentenceMapping> {
+        if (paragraphs.isEmpty()) {
+            Log.w("TtsManager", "buildSentenceMappings: no paragraphs, returning empty")
+            return emptyList()
+        }
+
+        val mappings = mutableListOf<SentenceMapping>()
+        for ((sentenceIdx, sentence) in sentences.withIndex()) {
+            val trimmedSentence = sentence.trim()
+            if (trimmedSentence.isBlank()) continue
+
+            // 在段落中查找该句子
+            var found = false
+            for ((paraIdx, paragraph) in paragraphs.withIndex()) {
+                val paraStart = paragraph.indexOf(trimmedSentence)
+                if (paraStart >= 0) {
+                    mappings.add(SentenceMapping(
+                        sentenceIndex = sentenceIdx,
+                        paragraphIndex = paraIdx,
+                        startOffset = paraStart,
+                        endOffset = paraStart + trimmedSentence.length
+                    ))
+                    found = true
+                    break
+                }
+            }
+            if (!found && sentenceIdx < 5) {
+                Log.w("TtsManager", "Sentence $sentenceIdx not found: '${trimmedSentence.take(50)}...'")
+            }
+        }
+        Log.d("TtsManager", "Built ${mappings.size}/${sentences.size} sentence mappings")
+        return mappings
     }
 
     fun play() {
@@ -174,10 +241,14 @@ class TtsManager(context: Context) {
     }
 
     private fun updateState() {
+        val mapping = sentenceMappings.find { it.sentenceIndex == currentIndex }
         _state.value = _state.value.copy(
             currentSentenceIndex = currentIndex,
             totalSentences = sentences.size,
-            currentSentence = sentences.getOrElse(currentIndex) { "" }
+            currentSentence = sentences.getOrElse(currentIndex) { "" },
+            highlightParagraphIndex = mapping?.paragraphIndex ?: -1,
+            highlightStartOffset = mapping?.startOffset ?: -1,
+            highlightEndOffset = mapping?.endOffset ?: -1
         )
     }
 

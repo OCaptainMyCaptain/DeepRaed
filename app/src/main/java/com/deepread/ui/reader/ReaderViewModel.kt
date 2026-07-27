@@ -43,12 +43,30 @@ class ReaderViewModel @Inject constructor(
 
     val ttsState: StateFlow<TtsState> = ttsManager.state
 
+    // 自动滚动目标
+    private val _scrollToItem = MutableStateFlow<Int?>(null)
+    val scrollToItem: StateFlow<Int?> = _scrollToItem.asStateFlow()
+
+    // 当前滚动位置（供 TTS 使用，独立于 restoreParagraphIndex）
+    private var _currentScrollParagraphIndex: Int = 0
+
     private var isNavigating = false
+    private var _lastTtsChapterIndex: Int = -1
 
     init {
         loadBook()
         collectDisplaySettings()
         ttsManager.onChapterFinished = { loadNextChapterForTts() }
+        // 监听句子变化，触发自动滚动（只在句子索引真正变化时）
+        var lastSentenceIndex = -1
+        viewModelScope.launch {
+            ttsManager.state.collect { state ->
+                if (state.isPlaying && state.highlightParagraphIndex >= 0 && state.currentSentenceIndex != lastSentenceIndex) {
+                    lastSentenceIndex = state.currentSentenceIndex
+                    _scrollToItem.value = state.highlightParagraphIndex
+                }
+            }
+        }
     }
 
     private fun loadBook() {
@@ -131,6 +149,8 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun saveProgress(chapterIndex: Int, paragraphIndex: Int, scrollOffset: Int) {
+        // 更新当前滚动位置（供 TTS 使用）
+        _currentScrollParagraphIndex = paragraphIndex
         viewModelScope.launch {
             readingProgressDao.upsert(
                 ReadingProgress(
@@ -180,11 +200,10 @@ class ReaderViewModel @Inject constructor(
         if (state.isPlaying) {
             ttsManager.pause()
         } else {
-            // 如果没有加载句子，先加载当前章节（从当前屏幕位置开始）
-            if (state.totalSentences == 0) {
-                val startPara = uiState.value.restoreParagraphIndex
-                loadTtsForCurrentChapter(startPara)
-            }
+            // 每次开始朗读都重新加载，从当前滚动位置开始
+            val currentChapterIdx = uiState.value.currentChapterIndex
+            _lastTtsChapterIndex = currentChapterIdx
+            loadTtsForCurrentChapter(_currentScrollParagraphIndex)
             // 检查是否成功加载了句子
             val newState = ttsManager.state.value
             if (newState.totalSentences > 0) {
@@ -225,14 +244,22 @@ class ReaderViewModel @Inject constructor(
             return
         }
         val sentences = SentenceSplitter.split(content)
-        // 估算从当前段落对应的句子开始
-        val totalParagraphs = content.split(Regex("\n{2,}")).size
-        val startIndex = if (totalParagraphs > 0) {
-            ((startFromParagraph.toFloat() / totalParagraphs) * sentences.size).toInt()
-                .coerceIn(0, maxOf(0, sentences.size - 1))
+        // 按 \n\n 分割段落，用于建立句子→段落映射
+        val paragraphs = content.split(Regex("\n{2,}")).filter { it.isNotBlank() }
+
+        // 先加载句子和段落，建立映射
+        ttsManager.loadSentences(sentences, 0, paragraphs)
+
+        // 通过映射找到当前段落对应的句子起始索引
+        val mappings = ttsManager.getSentenceMappings()
+        val startIndex = if (startFromParagraph > 0 && mappings.isNotEmpty()) {
+            // 找到第一个属于 startFromParagraph 或之后段落的句子
+            val firstMatching = mappings.indexOfFirst { it.paragraphIndex >= startFromParagraph }
+            if (firstMatching >= 0) firstMatching else 0
         } else 0
+
         android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences, startFrom=$startIndex (paragraph $startFromParagraph)")
-        ttsManager.loadSentences(sentences, startIndex)
+        ttsManager.loadSentences(sentences, startIndex, paragraphs)
     }
 
     private fun loadNextChapterForTts() {
