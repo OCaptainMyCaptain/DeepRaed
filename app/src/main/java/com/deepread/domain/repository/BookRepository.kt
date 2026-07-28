@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 
 interface BookRepository {
     fun getAllBooks(): Flow<List<Book>>
+    suspend fun getAllBooksList(): List<Book>
     suspend fun getBookById(id: Long): Book?
     suspend fun importBook(uri: Uri, context: android.content.Context): Result<Book>
     suspend fun deleteBook(book: Book)

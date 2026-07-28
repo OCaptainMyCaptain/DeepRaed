@@ -50,6 +50,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
@@ -73,6 +74,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -107,6 +109,22 @@ fun ReaderScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    // 生命周期监听：onResume 开始计时，onPause 暂停并保存时长
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> viewModel.onResume()
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> viewModel.onPause()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     // 应用亮度设置
     LaunchedEffect(uiState.displaySettings.brightness) {
@@ -209,7 +227,27 @@ fun ReaderScreen(
         ) { padding ->
             val chapters = uiState.chapters
             if (chapters.isNotEmpty()) {
-                Box(modifier = Modifier.padding(padding)) {
+                Box(
+                    modifier = Modifier
+                        .padding(padding)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Final)
+                                    event.changes.forEach { change ->
+                                        viewModel.onTouchEvent(android.view.MotionEvent.obtain(
+                                            change.uptimeMillis,
+                                            change.uptimeMillis,
+                                            if (change.pressed) android.view.MotionEvent.ACTION_DOWN else android.view.MotionEvent.ACTION_UP,
+                                            change.position.x,
+                                            change.position.y,
+                                            0
+                                        ))
+                                    }
+                                }
+                            }
+                        }
+                ) {
                     ContinuousChapterContent(
                         chapters = chapters,
                         displaySettings = uiState.displaySettings,

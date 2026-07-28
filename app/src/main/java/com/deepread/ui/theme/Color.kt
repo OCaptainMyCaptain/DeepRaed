@@ -23,3 +23,10 @@ val SepiaBackground = Color(0xFFF5E6D3)
 val SepiaSurface = Color(0xFFEDD9C0)
 val SepiaOnBackground = Color(0xFF3D2B1F)
 val SepiaOnSurface = Color(0xFF8B7355)
+
+// Statistics colors
+object StatisticsColor {
+    val primary = Color(0xFF4CAF50)
+    val secondary = Color(0xFF8BC34A)
+    val background = Color(0xFFF5F5F5)
+}

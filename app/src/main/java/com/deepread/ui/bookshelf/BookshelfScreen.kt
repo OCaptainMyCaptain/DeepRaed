@@ -38,6 +38,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -71,6 +72,20 @@ fun BookshelfScreen(
     val books by viewModel.books.collectAsState()
     val importState by viewModel.importState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // 生命周期监听：onResume 时刷新今日时长
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshTodayDuration()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -129,13 +144,19 @@ fun BookshelfScreen(
                 }
             }
         } else {
+            val todayDuration by viewModel.todayDuration.collectAsState()
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 // 今日统计卡片
                 item {
-                    TodayStatsCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                    TodayStatsCard(
+                        todayDurationSeconds = todayDuration,
+                        bookCount = books.size,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    )
                 }
 
                 items(books, key = { it.id }) { book ->
@@ -170,7 +191,19 @@ fun BookshelfScreen(
 }
 
 @Composable
-fun TodayStatsCard(modifier: Modifier = Modifier) {
+fun TodayStatsCard(
+    todayDurationSeconds: Int,
+    bookCount: Int,
+    modifier: Modifier = Modifier
+) {
+    val hours = todayDurationSeconds / 3600
+    val minutes = (todayDurationSeconds % 3600) / 60
+    val durationText = when {
+        hours > 0 -> "${hours}h${minutes}m"
+        minutes > 0 -> "${minutes}m"
+        else -> "0m"
+    }
+
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -179,9 +212,8 @@ fun TodayStatsCard(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(16.dp).fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            StatItem(value = "0m", label = "今日阅读")
-            StatItem(value = "0天", label = "连续打卡")
-            StatItem(value = "0", label = "在读书籍")
+            StatItem(value = durationText, label = "今日阅读")
+            StatItem(value = "$bookCount", label = "在读书籍")
         }
     }
 }

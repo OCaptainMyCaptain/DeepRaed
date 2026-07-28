@@ -20,8 +20,11 @@ import com.deepread.data.db.entity.Highlight
 import com.deepread.data.db.entity.Note
 import com.deepread.data.db.entity.ReadingProgress
 import com.deepread.domain.repository.BookRepository
+import com.deepread.data.repository.ReadingDurationRepository
 import com.deepread.tts.TtsManager
 import com.deepread.tts.TtsState
+import com.deepread.util.IdleDetector
+import com.deepread.util.ReadingTimer
 import com.deepread.util.SentenceSplitter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
@@ -42,7 +45,10 @@ class ReaderViewModel @Inject constructor(
     private val highlightDao: HighlightDao,
     private val readingProgressDao: ReadingProgressDao,
     private val displaySettingsRepository: DisplaySettingsRepository,
-    private val ttsManager: TtsManager
+    private val ttsManager: TtsManager,
+    private val readingTimer: ReadingTimer,
+    private val idleDetector: IdleDetector,
+    private val readingDurationRepository: ReadingDurationRepository
 ) : AndroidViewModel(application) {
 
     private val bookId: Long = savedStateHandle["bookId"] ?: 0L
@@ -74,8 +80,33 @@ class ReaderViewModel @Inject constructor(
                     lastSentenceIndex = state.currentSentenceIndex
                     _scrollToItem.value = state.highlightParagraphIndex
                 }
+                // TTS播放时暂停闲置检测，TTS停止时恢复
+                if (state.isPlaying) {
+                    idleDetector.pause()
+                    readingTimer.start() // 确保TTS播放时时长计时器运行
+                } else {
+                    idleDetector.resume()
+                }
             }
         }
+
+        // 初始化计时器，暂停时自动保存时长
+        readingTimer.setOnPauseSaveListener { elapsedSeconds ->
+            if (elapsedSeconds > 0) {
+                viewModelScope.launch {
+                    readingDurationRepository.addDuration(bookId, elapsedSeconds)
+                }
+            }
+        }
+
+        // 初始化闲置检测
+        idleDetector.setOnIdleListener {
+            readingTimer.pause()
+        }
+
+        // 启动计时器和闲置检测
+        readingTimer.start()
+        idleDetector.start()
     }
 
     private fun loadBook() {
@@ -297,6 +328,20 @@ class ReaderViewModel @Inject constructor(
 
     fun setTtsTimer(minutes: Int) {
         ttsManager.startTimer(minutes)
+    }
+
+    fun onTouchEvent(event: android.view.MotionEvent) {
+        idleDetector.onTouchEvent(event)
+    }
+
+    fun onResume() {
+        readingTimer.start()
+        idleDetector.resume()
+    }
+
+    fun onPause() {
+        readingTimer.pause()  // pause 时会自动保存时长
+        idleDetector.pause()
     }
 
     private fun loadTtsForCurrentChapter(startFromParagraph: Int = 0) {
@@ -546,6 +591,8 @@ class ReaderViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        readingTimer.pause()  // pause时会自动保存时长
+        idleDetector.stop()
         ttsManager.shutdown()
     }
 }

@@ -29,6 +29,8 @@ class BookRepositoryImpl @Inject constructor(
 
     override fun getAllBooks(): Flow<List<Book>> = bookDao.getAllBooks()
 
+    override suspend fun getAllBooksList(): List<Book> = bookDao.getAllBooksList()
+
     override suspend fun getBookById(id: Long): Book? = bookDao.getBookById(id)
 
     override suspend fun importBook(uri: Uri, context: Context): Result<Book> = withContext(Dispatchers.IO) {
