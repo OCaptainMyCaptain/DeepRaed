@@ -5,6 +5,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
+    <!-- Android 11+ Package Visibility: 声明需要访问的 TTS 引擎 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".DeepReadApp"
         android:allowBackup="true"
@@ -30,9 +37,6 @@
                 <data android:mimeType="application/epub+zip" />
             </intent-filter>
         </activity>
-
-        <!-- TTS服务声明 -->
-        <service android:name="android.intent.action.TTS_SERVICE" />
 
         <service
             android:name=".tts.TtsForegroundService"

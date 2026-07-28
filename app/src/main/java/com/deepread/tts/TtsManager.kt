@@ -107,28 +107,35 @@ class TtsManager(private val context: Context) {
             val engineName = try { tts.defaultEngine } catch (e: Exception) { "unknown" }
             Log.d("TtsManager", "Current TTS engine: $engineName")
             
-            // 检查英语支持
-            val langResult = tts.isLanguageAvailable(Locale.US)
-            Log.d("TtsManager", "English language support: $langResult")
+            // 先尝试英语
+            val englishResult = tts.isLanguageAvailable(Locale.US)
+            Log.d("TtsManager", "English language support: $englishResult")
 
-            when {
-                langResult >= TextToSpeech.LANG_AVAILABLE -> {
-                    // 支持英语
-                    ttsReady = true
-                    tts.language = Locale.US
-                    setupUtteranceListener()
-                    onInitStatus?.invoke(TtsInitStatus.SUCCESS, engineName)
-                }
-                langResult == TextToSpeech.LANG_MISSING_DATA -> {
-                    // 缺少语言数据
-                    ttsReady = false
-                    onInitStatus?.invoke(TtsInitStatus.NO_ENGLISH_SUPPORT, "缺少英语语音数据")
-                }
-                else -> {
-                    // 不支持英语
-                    ttsReady = false
-                    onInitStatus?.invoke(TtsInitStatus.NO_ENGLISH_SUPPORT, "当前引擎不支持英语")
-                }
+            if (englishResult >= TextToSpeech.LANG_AVAILABLE) {
+                // 支持英语
+                ttsReady = true
+                tts.language = Locale.US
+                setupUtteranceListener()
+                onInitStatus?.invoke(TtsInitStatus.SUCCESS, engineName)
+                return
+            }
+
+            // 英语不支持，尝试系统语言
+            val systemLocale = Locale.getDefault()
+            val systemResult = tts.isLanguageAvailable(systemLocale)
+            Log.d("TtsManager", "System language ($systemLocale) support: $systemResult")
+
+            if (systemResult >= TextToSpeech.LANG_AVAILABLE) {
+                // 支持系统语言
+                ttsReady = true
+                tts.language = systemLocale
+                setupUtteranceListener()
+                onInitStatus?.invoke(TtsInitStatus.SUCCESS, engineName)
+                Log.w("TtsManager", "English not supported, using system language: $systemLocale")
+            } else {
+                // 都不支持
+                ttsReady = false
+                onInitStatus?.invoke(TtsInitStatus.NO_ENGLISH_SUPPORT, "当前引擎不支持英语和系统语言")
             }
         }
     }

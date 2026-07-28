@@ -91,35 +91,42 @@ class TranslationViewModel @Inject constructor(
             val engineName = try { tts.defaultEngine } catch (e: Exception) { "unknown" }
             android.util.Log.d("TranslationVM", "Current TTS engine: $engineName")
 
-            val langResult = tts.isLanguageAvailable(Locale.US)
-            android.util.Log.d("TranslationVM", "English language support: $langResult")
+            // 先尝试英语
+            val englishResult = tts.isLanguageAvailable(Locale.US)
+            android.util.Log.d("TranslationVM", "English language support: $englishResult")
 
-            when {
-                langResult >= TextToSpeech.LANG_AVAILABLE -> {
-                    // 支持英语
-                    ttsReady = true
-                    tts.language = Locale.US
-                    _uiState.value = _uiState.value.copy(
-                        ttsReady = true,
-                        ttsErrorMessage = null
-                    )
-                }
-                langResult == TextToSpeech.LANG_MISSING_DATA -> {
-                    // 缺少语言数据
-                    ttsReady = false
-                    _uiState.value = _uiState.value.copy(
-                        ttsReady = false,
-                        ttsErrorMessage = "缺少英语语音数据，请在TTS设置中下载"
-                    )
-                }
-                else -> {
-                    // 不支持英语
-                    ttsReady = false
-                    _uiState.value = _uiState.value.copy(
-                        ttsReady = false,
-                        ttsErrorMessage = "当前TTS引擎不支持英语，请安装Google TTS"
-                    )
-                }
+            if (englishResult >= TextToSpeech.LANG_AVAILABLE) {
+                // 支持英语
+                ttsReady = true
+                tts.language = Locale.US
+                _uiState.value = _uiState.value.copy(
+                    ttsReady = true,
+                    ttsErrorMessage = null
+                )
+                return
+            }
+
+            // 英语不支持，尝试系统语言
+            val systemLocale = Locale.getDefault()
+            val systemResult = tts.isLanguageAvailable(systemLocale)
+            android.util.Log.d("TranslationVM", "System language ($systemLocale) support: $systemResult")
+
+            if (systemResult >= TextToSpeech.LANG_AVAILABLE) {
+                // 支持系统语言
+                ttsReady = true
+                tts.language = systemLocale
+                _uiState.value = _uiState.value.copy(
+                    ttsReady = true,
+                    ttsErrorMessage = null
+                )
+                android.util.Log.w("TranslationVM", "English not supported, using system language: $systemLocale")
+            } else {
+                // 都不支持
+                ttsReady = false
+                _uiState.value = _uiState.value.copy(
+                    ttsReady = false,
+                    ttsErrorMessage = "当前引擎不支持英语和系统语言"
+                )
             }
         }
     }
