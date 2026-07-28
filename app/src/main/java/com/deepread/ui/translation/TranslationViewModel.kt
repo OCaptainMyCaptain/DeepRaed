@@ -43,7 +43,6 @@ class TranslationViewModel @Inject constructor(
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var currentEngine: String? = null
 
     init {
         initializeTts()
@@ -51,30 +50,10 @@ class TranslationViewModel @Inject constructor(
 
     private fun initializeTts() {
         val context = getApplication<Application>()
+        android.util.Log.d("TranslationVM", "Initializing TTS with default engine")
 
-        // 枚举所有可用的TTS引擎
-        val tempTts = TextToSpeech(context) { /* 临时实例 */ }
-        val engines = tempTts.engines
-        tempTts.shutdown()
-
-        android.util.Log.d("TranslationVM", "Available TTS engines: ${engines.map { it.name }}")
-
-        // 尝试找到支持英语的引擎
-        val bestEngine = engines.find { engine ->
-            engine.name.contains("google", ignoreCase = true)
-        } ?: engines.firstOrNull()
-
-        if (bestEngine == null) {
-            android.util.Log.e("TranslationVM", "No TTS engine available")
-            _uiState.value = _uiState.value.copy(ttsErrorMessage = "没有可用的TTS引擎")
-            return
-        }
-
-        android.util.Log.d("TranslationVM", "Selected engine: ${bestEngine.name}")
-        currentEngine = bestEngine.name
-
-        // 使用选定的引擎初始化TTS
-        tts = TextToSpeech(context, { status ->
+        // 直接使用默认引擎初始化TTS
+        tts = TextToSpeech(context) { status ->
             android.util.Log.d("TranslationVM", "TTS init status: $status")
             if (status == TextToSpeech.SUCCESS) {
                 checkLanguageSupport()
@@ -85,11 +64,14 @@ class TranslationViewModel @Inject constructor(
                     ttsErrorMessage = "TTS初始化失败"
                 )
             }
-        }, bestEngine.name)
+        }
     }
 
     private fun checkLanguageSupport() {
         tts?.let { tts ->
+            val engineName = tts.defaultEngine
+            android.util.Log.d("TranslationVM", "Current TTS engine: $engineName")
+            
             val langResult = tts.isLanguageAvailable(Locale.US)
             android.util.Log.d("TranslationVM", "English language support: $langResult")
 

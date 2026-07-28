@@ -50,7 +50,6 @@ class TtsManager(private val context: Context) {
     private var fallbackHandler: Handler? = null
     private var fallbackRunnable: Runnable? = null
     private var sentenceMappings: List<SentenceMapping> = emptyList()
-    private var currentEngine: String? = null
 
     private val _state = MutableStateFlow(TtsState())
     val state: StateFlow<TtsState> = _state.asStateFlow()
@@ -70,47 +69,29 @@ class TtsManager(private val context: Context) {
     }
 
     private fun initializeTts() {
-        // 枚举所有可用的TTS引擎
-        val availableEngines = try {
-            val tempTts = TextToSpeech(context) { /* 临时实例 */ }
-            val engines = tempTts.engines
-            tempTts.shutdown()
-            engines
-        } catch (e: Exception) {
-            Log.e("TtsManager", "Failed to get engines", e)
-            emptyList()
-        }
+        Log.d("TtsManager", "Initializing TTS with default engine")
         
-        Log.d("TtsManager", "Available TTS engines: ${availableEngines.map { it.name }}")
-
-        // 优先选择Google TTS，其次选择第一个可用引擎
-        val bestEngine = availableEngines.find { it.name.contains("google", ignoreCase = true) }
-            ?: availableEngines.firstOrNull()
-
-        if (bestEngine == null) {
-            Log.e("TtsManager", "No TTS engine available")
-            onInitStatus?.invoke(TtsInitStatus.NO_ENGINE, null)
-            return
-        }
-
-        Log.d("TtsManager", "Selected engine: ${bestEngine.name}")
-        currentEngine = bestEngine.name
-
-        // 使用选定的引擎初始化TTS
-        tts = TextToSpeech(context, { status ->
+        // 直接使用默认引擎初始化TTS，不预先获取引擎列表
+        // 因为引擎绑定是异步的，提前获取列表可能返回空
+        tts = TextToSpeech(context) { status ->
             Log.d("TtsManager", "TTS init status: $status")
             if (status == TextToSpeech.SUCCESS) {
+                // 初始化成功，检查语言支持
                 checkLanguageSupport()
             } else {
                 ttsReady = false
                 onInitStatus?.invoke(TtsInitStatus.INIT_ERROR, "初始化失败，状态码: $status")
             }
-        }, bestEngine.name)
+        }
     }
 
     private fun checkLanguageSupport() {
         tts?.let { tts ->
-            // 先设置语言，再检查
+            // 获取当前引擎信息
+            val engineName = tts.defaultEngine
+            Log.d("TtsManager", "Current TTS engine: $engineName")
+            
+            // 检查英语支持
             val langResult = tts.isLanguageAvailable(Locale.US)
             Log.d("TtsManager", "English language support: $langResult")
 
@@ -120,7 +101,7 @@ class TtsManager(private val context: Context) {
                     ttsReady = true
                     tts.language = Locale.US
                     setupUtteranceListener()
-                    onInitStatus?.invoke(TtsInitStatus.SUCCESS, currentEngine)
+                    onInitStatus?.invoke(TtsInitStatus.SUCCESS, engineName)
                 }
                 langResult == TextToSpeech.LANG_MISSING_DATA -> {
                     // 缺少语言数据
@@ -154,7 +135,7 @@ class TtsManager(private val context: Context) {
 
     fun isReady(): Boolean = ttsReady
 
-    fun getCurrentEngine(): String? = currentEngine
+    fun getCurrentEngine(): String? = tts?.defaultEngine
 
     /**
      * @param newSentences TTS 句子列表
