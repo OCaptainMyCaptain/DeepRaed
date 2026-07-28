@@ -72,6 +72,21 @@ class ReaderViewModel @Inject constructor(
         loadBook()
         collectDisplaySettings()
         ttsManager.onChapterFinished = { loadNextChapterForTts() }
+
+        // 监听TTS初始化状态
+        ttsManager.setOnInitStatusListener { status, engineName ->
+            val errorMessage = when (status) {
+                com.deepread.tts.TtsInitStatus.SUCCESS -> null
+                com.deepread.tts.TtsInitStatus.NO_ENGINE -> "没有可用的TTS引擎，请安装Google TTS"
+                com.deepread.tts.TtsInitStatus.NO_ENGLISH_SUPPORT -> "当前TTS引擎不支持英语，请安装Google TTS"
+                com.deepread.tts.TtsInitStatus.INIT_ERROR -> "TTS初始化失败"
+            }
+            _uiState.value = _uiState.value.copy(
+                ttsReady = status == com.deepread.tts.TtsInitStatus.SUCCESS,
+                ttsErrorMessage = errorMessage
+            )
+        }
+
         // 监听句子变化，触发自动滚动（只在句子索引真正变化时）
         var lastSentenceIndex = -1
         viewModelScope.launch {
@@ -328,6 +343,15 @@ class ReaderViewModel @Inject constructor(
 
     fun setTtsTimer(minutes: Int) {
         ttsManager.startTimer(minutes)
+    }
+
+    fun clearTtsError() {
+        _uiState.value = _uiState.value.copy(ttsErrorMessage = null)
+    }
+
+    fun showTtsError() {
+        val errorMessage = _uiState.value.ttsErrorMessage ?: "TTS引擎未就绪，请在设置中配置TTS"
+        _uiState.value = _uiState.value.copy(ttsErrorMessage = errorMessage)
     }
 
     fun onTouchEvent(event: android.view.MotionEvent) {
@@ -616,5 +640,7 @@ data class ReaderUiState(
     val editingNote: Note? = null,  // 非null表示编辑模式
     val notes: List<Note> = emptyList(),
     val showNoteList: Boolean = false,
-    val highlights: List<Highlight> = emptyList()
+    val highlights: List<Highlight> = emptyList(),
+    val ttsReady: Boolean = false,
+    val ttsErrorMessage: String? = null
 )

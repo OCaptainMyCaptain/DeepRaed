@@ -1,6 +1,7 @@
 package com.deepread.tts
 
 import android.content.Context
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -31,7 +32,14 @@ data class SentenceMapping(
     val endOffset: Int        // 段落内结束偏移
 )
 
-class TtsManager(context: Context) {
+enum class TtsInitStatus {
+    SUCCESS,           // 初始化成功，支持英语
+    NO_ENGINE,         // 没有可用的TTS引擎
+    NO_ENGLISH_SUPPORT,// 引擎不支持英语
+    INIT_ERROR         // 初始化错误
+}
+
+class TtsManager(private val context: Context) {
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -42,35 +50,133 @@ class TtsManager(context: Context) {
     private var fallbackHandler: Handler? = null
     private var fallbackRunnable: Runnable? = null
     private var sentenceMappings: List<SentenceMapping> = emptyList()
+    private var currentEngine: String? = null
 
     private val _state = MutableStateFlow(TtsState())
     val state: StateFlow<TtsState> = _state.asStateFlow()
+
+    // TTS初始化状态回调
+    private var onInitStatus: ((TtsInitStatus, String?) -> Unit)? = null
 
     var onSentenceChanged: ((Int) -> Unit)? = null
     var onChapterFinished: (() -> Unit)? = null
 
     init {
-        tts = TextToSpeech(context) { status ->
-            ttsReady = status == TextToSpeech.SUCCESS
-            Log.d("TtsManager", "TTS init status: $status, ready: $ttsReady")
-            if (ttsReady) {
-                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onDone(utteranceId: String?) {
-                        Log.d("TtsManager", "Utterance done: $utteranceId")
-                        // Ensure main thread
-                        Handler(Looper.getMainLooper()).post { playNext() }
-                    }
-                    override fun onError(utteranceId: String?) {
-                        Log.e("TtsManager", "Utterance error: $utteranceId")
-                        Handler(Looper.getMainLooper()).post { playNext() }
-                    }
-                    override fun onStart(utteranceId: String?) {
-                        Log.d("TtsManager", "Utterance start: $utteranceId")
-                    }
-                })
+        initializeTts()
+    }
+
+    fun setOnInitStatusListener(listener: (TtsInitStatus, String?) -> Unit) {
+        onInitStatus = listener
+    }
+
+    private fun initializeTts() {
+        // 枚举所有可用的TTS引擎
+        val availableEngines = getAvailableEngines()
+        Log.d("TtsManager", "Available TTS engines: ${availableEngines.map { it.name }}")
+
+        // 尝试找到支持英语的引擎
+        val bestEngine = findBestEngine(availableEngines)
+
+        if (bestEngine == null) {
+            Log.e("TtsManager", "No TTS engine found that supports English")
+            onInitStatus?.invoke(TtsInitStatus.NO_ENGINE, null)
+            return
+        }
+
+        Log.d("TtsManager", "Selected engine: ${bestEngine.name}")
+        currentEngine = bestEngine.name
+
+        // 使用选定的引擎初始化TTS
+        tts = TextToSpeech(context, { status ->
+            Log.d("TtsManager", "TTS init status: $status")
+            if (status == TextToSpeech.SUCCESS) {
+                checkLanguageSupport()
+            } else {
+                ttsReady = false
+                onInitStatus?.invoke(TtsInitStatus.INIT_ERROR, "初始化失败，状态码: $status")
+            }
+        }, bestEngine.name)
+    }
+
+    private fun getAvailableEngines(): List<TextToSpeech.EngineInfo> {
+        val tts = TextToSpeech(context) { /* 临时实例，仅用于获取引擎列表 */ }
+        val engines = tts.engines
+        tts.shutdown()
+        return engines
+    }
+
+    private fun findBestEngine(engines: List<TextToSpeech.EngineInfo>): TextToSpeech.EngineInfo? {
+        // 优先选择Google TTS
+        val googleEngine = engines.find { it.name.contains("google", ignoreCase = true) }
+        if (googleEngine != null && isEngineSupportsEnglish(googleEngine)) {
+            return googleEngine
+        }
+
+        // 其次选择任何支持英语的引擎
+        for (engine in engines) {
+            if (isEngineSupportsEnglish(engine)) {
+                return engine
+            }
+        }
+
+        // 如果没有支持英语的引擎，返回第一个可用引擎（后续会提示不支持英语）
+        return engines.firstOrNull()
+    }
+
+    private fun isEngineSupportsEnglish(engine: TextToSpeech.EngineInfo): Boolean {
+        // 创建临时TTS实例检查语言支持
+        val tempTts = TextToSpeech(context, { /* 不关心初始化状态 */ }, engine.name)
+        val result = tempTts.isLanguageAvailable(Locale.US)
+        tempTts.shutdown()
+        return result >= TextToSpeech.LANG_AVAILABLE
+    }
+
+    private fun checkLanguageSupport() {
+        tts?.let { tts ->
+            val langResult = tts.isLanguageAvailable(Locale.US)
+            Log.d("TtsManager", "English language support: $langResult")
+
+            when {
+                langResult >= TextToSpeech.LANG_AVAILABLE -> {
+                    // 支持英语
+                    ttsReady = true
+                    tts.language = Locale.US
+                    setupUtteranceListener()
+                    onInitStatus?.invoke(TtsInitStatus.SUCCESS, currentEngine)
+                }
+                langResult == TextToSpeech.LANG_MISSING_DATA -> {
+                    // 缺少语言数据
+                    ttsReady = false
+                    onInitStatus?.invoke(TtsInitStatus.NO_ENGLISH_SUPPORT, "缺少英语语音数据")
+                }
+                else -> {
+                    // 不支持英语
+                    ttsReady = false
+                    onInitStatus?.invoke(TtsInitStatus.NO_ENGLISH_SUPPORT, "当前引擎不支持英语")
+                }
             }
         }
     }
+
+    private fun setupUtteranceListener() {
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onDone(utteranceId: String?) {
+                Log.d("TtsManager", "Utterance done: $utteranceId")
+                Handler(Looper.getMainLooper()).post { playNext() }
+            }
+            override fun onError(utteranceId: String?) {
+                Log.e("TtsManager", "Utterance error: $utteranceId")
+                Handler(Looper.getMainLooper()).post { playNext() }
+            }
+            override fun onStart(utteranceId: String?) {
+                Log.d("TtsManager", "Utterance start: $utteranceId")
+            }
+        })
+    }
+
+    fun isReady(): Boolean = ttsReady
+
+    fun getCurrentEngine(): String? = currentEngine
 
     /**
      * @param newSentences TTS 句子列表
@@ -256,5 +362,16 @@ class TtsManager(context: Context) {
         stop()
         tts?.shutdown()
         tts = null
+    }
+
+    companion object {
+        /**
+         * 获取TTS设置页面的Intent
+         */
+        fun getTtsSettingsIntent(): Intent {
+            return Intent("com.android.settings.TTS_SETTINGS").apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+        }
     }
 }

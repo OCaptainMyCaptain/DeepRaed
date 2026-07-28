@@ -7,6 +7,7 @@ import com.deepread.translation.BaiduTranslateService
 import com.deepread.translation.DictResult
 import com.deepread.translation.DictionaryService
 import com.deepread.translation.TranslationCache
+import com.deepread.tts.TtsInitStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +25,9 @@ data class TranslationUiState(
     val selectedEngine: String = "dict",
     val isLoading: Boolean = false,
     val isTranslating: Boolean = false,
-    val showCard: Boolean = false
+    val showCard: Boolean = false,
+    val ttsReady: Boolean = false,
+    val ttsErrorMessage: String? = null
 )
 
 @HiltViewModel
@@ -40,13 +43,82 @@ class TranslationViewModel @Inject constructor(
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var currentEngine: String? = null
 
     init {
-        tts = TextToSpeech(application) { status ->
-            ttsReady = status == TextToSpeech.SUCCESS
-            android.util.Log.d("TranslationVM", "TTS init status: $status, ready: $ttsReady")
-            if (ttsReady) {
-                tts?.language = Locale.US
+        initializeTts()
+    }
+
+    private fun initializeTts() {
+        val context = getApplication<Application>()
+
+        // 枚举所有可用的TTS引擎
+        val tempTts = TextToSpeech(context) { /* 临时实例 */ }
+        val engines = tempTts.engines
+        tempTts.shutdown()
+
+        android.util.Log.d("TranslationVM", "Available TTS engines: ${engines.map { it.name }}")
+
+        // 尝试找到支持英语的引擎
+        val bestEngine = engines.find { engine ->
+            engine.name.contains("google", ignoreCase = true)
+        } ?: engines.firstOrNull()
+
+        if (bestEngine == null) {
+            android.util.Log.e("TranslationVM", "No TTS engine available")
+            _uiState.value = _uiState.value.copy(ttsErrorMessage = "没有可用的TTS引擎")
+            return
+        }
+
+        android.util.Log.d("TranslationVM", "Selected engine: ${bestEngine.name}")
+        currentEngine = bestEngine.name
+
+        // 使用选定的引擎初始化TTS
+        tts = TextToSpeech(context, { status ->
+            android.util.Log.d("TranslationVM", "TTS init status: $status")
+            if (status == TextToSpeech.SUCCESS) {
+                checkLanguageSupport()
+            } else {
+                ttsReady = false
+                _uiState.value = _uiState.value.copy(
+                    ttsReady = false,
+                    ttsErrorMessage = "TTS初始化失败"
+                )
+            }
+        }, bestEngine.name)
+    }
+
+    private fun checkLanguageSupport() {
+        tts?.let { tts ->
+            val langResult = tts.isLanguageAvailable(Locale.US)
+            android.util.Log.d("TranslationVM", "English language support: $langResult")
+
+            when {
+                langResult >= TextToSpeech.LANG_AVAILABLE -> {
+                    // 支持英语
+                    ttsReady = true
+                    tts.language = Locale.US
+                    _uiState.value = _uiState.value.copy(
+                        ttsReady = true,
+                        ttsErrorMessage = null
+                    )
+                }
+                langResult == TextToSpeech.LANG_MISSING_DATA -> {
+                    // 缺少语言数据
+                    ttsReady = false
+                    _uiState.value = _uiState.value.copy(
+                        ttsReady = false,
+                        ttsErrorMessage = "缺少英语语音数据，请在TTS设置中下载"
+                    )
+                }
+                else -> {
+                    // 不支持英语
+                    ttsReady = false
+                    _uiState.value = _uiState.value.copy(
+                        ttsReady = false,
+                        ttsErrorMessage = "当前TTS引擎不支持英语，请安装Google TTS"
+                    )
+                }
             }
         }
     }
@@ -60,7 +132,9 @@ class TranslationViewModel @Inject constructor(
             isWord = isWord,
             showCard = true,
             isLoading = true,
-            selectedEngine = "dict" // 默认用词典
+            selectedEngine = "dict", // 默认用词典
+            ttsReady = ttsReady,
+            ttsErrorMessage = _uiState.value.ttsErrorMessage
         )
 
         viewModelScope.launch {
@@ -123,7 +197,10 @@ class TranslationViewModel @Inject constructor(
     }
 
     fun dismiss() {
-        _uiState.value = TranslationUiState()
+        _uiState.value = TranslationUiState(
+            ttsReady = ttsReady,
+            ttsErrorMessage = _uiState.value.ttsErrorMessage
+        )
         tts?.stop()
     }
 

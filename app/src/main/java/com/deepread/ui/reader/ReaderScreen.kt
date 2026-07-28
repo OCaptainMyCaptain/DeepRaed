@@ -216,9 +216,42 @@ fun ReaderScreen(
                         }
                     }
 
+                    // TTS错误提示对话框
+                    if (uiState.ttsErrorMessage != null) {
+                        AlertDialog(
+                            onDismissRequest = { viewModel.clearTtsError() },
+                            title = { Text("朗读功能不可用") },
+                            text = { Text(uiState.ttsErrorMessage!!) },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    viewModel.clearTtsError()
+                                    // 跳转到TTS设置页面
+                                    try {
+                                        context.startActivity(android.content.Intent("com.android.settings.TTS_SETTINGS"))
+                                    } catch (e: Exception) {
+                                        android.util.Log.e("ReaderScreen", "Failed to open TTS settings", e)
+                                    }
+                                }) {
+                                    Text("去设置")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { viewModel.clearTtsError() }) {
+                                    Text("取消")
+                                }
+                            }
+                        )
+                    }
+
                     ReaderBottomBar(
                         chapterInfo = "${uiState.currentChapterIndex + 1}/${uiState.chapters.size}",
-                        onTts = { viewModel.toggleTts() },
+                        onTts = {
+                            if (uiState.ttsReady) {
+                                viewModel.toggleTts()
+                            } else {
+                                viewModel.showTtsError()
+                            }
+                        },
                         isTtsPlaying = ttsState.isPlaying,
                         onDisplaySettings = { viewModel.toggleDisplaySettings() }
                     )
