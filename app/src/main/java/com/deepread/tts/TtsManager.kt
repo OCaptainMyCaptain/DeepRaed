@@ -156,7 +156,10 @@ class TtsManager(private val context: Context) {
         })
     }
 
-    fun isReady(): Boolean = ttsReady
+    fun isReady(): Boolean {
+        Log.d("TtsManager", "isReady: ttsReady=$ttsReady, tts=$tts")
+        return ttsReady
+    }
 
     fun getCurrentEngine(): String? = try { tts?.defaultEngine } catch (e: Exception) { null }
 

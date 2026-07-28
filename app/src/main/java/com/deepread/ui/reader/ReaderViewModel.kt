@@ -310,22 +310,29 @@ class ReaderViewModel @Inject constructor(
 
     fun toggleTts() {
         val state = ttsManager.state.value
+        android.util.Log.d("ReaderVM", "toggleTts: isPlaying=${state.isPlaying}, uiTtsReady=${uiState.value.ttsReady}, managerReady=${ttsManager.isReady()}")
+        
         if (state.isPlaying) {
             ttsManager.pause()
         } else {
             // 检查TTS是否就绪
-            if (!uiState.value.ttsReady) {
+            if (!ttsManager.isReady()) {
+                android.util.Log.w("ReaderVM", "TTS not ready, showing error")
                 showTtsError()
                 return
             }
             // 每次开始朗读都重新加载，从当前滚动位置开始
             val currentChapterIdx = uiState.value.currentChapterIndex
             _lastTtsChapterIndex = currentChapterIdx
+            android.util.Log.d("ReaderVM", "Loading TTS for chapter $currentChapterIdx, paragraph $_currentScrollParagraphIndex")
             loadTtsForCurrentChapter(_currentScrollParagraphIndex)
             // 检查是否成功加载了句子
             val newState = ttsManager.state.value
+            android.util.Log.d("ReaderVM", "Loaded ${newState.totalSentences} sentences")
             if (newState.totalSentences > 0) {
                 ttsManager.play()
+            } else {
+                android.util.Log.w("ReaderVM", "No sentences loaded")
             }
         }
     }
