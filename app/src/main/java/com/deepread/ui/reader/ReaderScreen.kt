@@ -245,13 +245,7 @@ fun ReaderScreen(
 
                     ReaderBottomBar(
                         chapterInfo = "${uiState.currentChapterIndex + 1}/${uiState.chapters.size}",
-                        onTts = {
-                            if (uiState.ttsReady) {
-                                viewModel.toggleTts()
-                            } else {
-                                viewModel.showTtsError()
-                            }
-                        },
+                        onTts = { viewModel.toggleTts() },
                         isTtsPlaying = ttsState.isPlaying,
                         onDisplaySettings = { viewModel.toggleDisplaySettings() }
                     )

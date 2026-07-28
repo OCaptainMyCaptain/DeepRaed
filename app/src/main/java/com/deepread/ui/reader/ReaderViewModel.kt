@@ -75,19 +75,13 @@ class ReaderViewModel @Inject constructor(
 
         // 监听TTS初始化状态
         ttsManager.setOnInitStatusListener { status, engineName ->
-            android.util.Log.d("ReaderVM", "TTS init status callback: status=$status, engine=$engineName")
             val errorMessage = when (status) {
                 com.deepread.tts.TtsInitStatus.SUCCESS -> null
                 com.deepread.tts.TtsInitStatus.NO_ENGINE -> "没有可用的TTS引擎，请安装Google TTS"
                 com.deepread.tts.TtsInitStatus.NO_ENGLISH_SUPPORT -> "当前TTS引擎不支持英语，请安装Google TTS"
                 com.deepread.tts.TtsInitStatus.INIT_ERROR -> "TTS初始化失败"
             }
-            val ttsReady = status == com.deepread.tts.TtsInitStatus.SUCCESS
-            android.util.Log.d("ReaderVM", "Setting uiState.ttsReady=$ttsReady")
-            _uiState.value = _uiState.value.copy(
-                ttsReady = ttsReady,
-                ttsErrorMessage = errorMessage
-            )
+            _uiState.value = _uiState.value.copy(ttsErrorMessage = errorMessage)
         }
 
         // 监听句子变化，触发自动滚动（只在句子索引真正变化时）
@@ -313,29 +307,22 @@ class ReaderViewModel @Inject constructor(
 
     fun toggleTts() {
         val state = ttsManager.state.value
-        android.util.Log.d("ReaderVM", "toggleTts: isPlaying=${state.isPlaying}, uiTtsReady=${uiState.value.ttsReady}, managerReady=${ttsManager.isReady()}")
-        
         if (state.isPlaying) {
             ttsManager.pause()
         } else {
             // 检查TTS是否就绪
             if (!ttsManager.isReady()) {
-                android.util.Log.w("ReaderVM", "TTS not ready, showing error")
                 showTtsError()
                 return
             }
             // 每次开始朗读都重新加载，从当前滚动位置开始
             val currentChapterIdx = uiState.value.currentChapterIndex
             _lastTtsChapterIndex = currentChapterIdx
-            android.util.Log.d("ReaderVM", "Loading TTS for chapter $currentChapterIdx, paragraph $_currentScrollParagraphIndex")
             loadTtsForCurrentChapter(_currentScrollParagraphIndex)
             // 检查是否成功加载了句子
             val newState = ttsManager.state.value
-            android.util.Log.d("ReaderVM", "Loaded ${newState.totalSentences} sentences")
             if (newState.totalSentences > 0) {
                 ttsManager.play()
-            } else {
-                android.util.Log.w("ReaderVM", "No sentences loaded")
             }
         }
     }
@@ -656,6 +643,5 @@ data class ReaderUiState(
     val notes: List<Note> = emptyList(),
     val showNoteList: Boolean = false,
     val highlights: List<Highlight> = emptyList(),
-    val ttsReady: Boolean = false,
     val ttsErrorMessage: String? = null
 )
