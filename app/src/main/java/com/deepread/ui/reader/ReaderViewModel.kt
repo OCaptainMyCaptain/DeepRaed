@@ -75,14 +75,17 @@ class ReaderViewModel @Inject constructor(
 
         // 监听TTS初始化状态
         ttsManager.setOnInitStatusListener { status, engineName ->
+            android.util.Log.d("ReaderVM", "TTS init status callback: status=$status, engine=$engineName")
             val errorMessage = when (status) {
                 com.deepread.tts.TtsInitStatus.SUCCESS -> null
                 com.deepread.tts.TtsInitStatus.NO_ENGINE -> "没有可用的TTS引擎，请安装Google TTS"
                 com.deepread.tts.TtsInitStatus.NO_ENGLISH_SUPPORT -> "当前TTS引擎不支持英语，请安装Google TTS"
                 com.deepread.tts.TtsInitStatus.INIT_ERROR -> "TTS初始化失败"
             }
+            val ttsReady = status == com.deepread.tts.TtsInitStatus.SUCCESS
+            android.util.Log.d("ReaderVM", "Setting uiState.ttsReady=$ttsReady")
             _uiState.value = _uiState.value.copy(
-                ttsReady = status == com.deepread.tts.TtsInitStatus.SUCCESS,
+                ttsReady = ttsReady,
                 ttsErrorMessage = errorMessage
             )
         }

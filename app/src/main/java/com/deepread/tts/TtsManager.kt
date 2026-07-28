@@ -74,8 +74,9 @@ class TtsManager(private val context: Context) {
         onInitStatus = listener
         // 如果已经初始化完成，立即回调当前状态
         currentInitStatus?.let { status ->
+            Log.d("TtsManager", "setOnInitStatusListener: already initialized, status=$status, engine=$currentEngineName")
             listener(status, currentEngineName)
-        }
+        } ?: Log.d("TtsManager", "setOnInitStatusListener: not initialized yet")
     }
 
     private fun initializeTts() {
