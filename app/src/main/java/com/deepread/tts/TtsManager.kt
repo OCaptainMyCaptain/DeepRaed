@@ -59,6 +59,9 @@ class TtsManager(private val context: Context) {
 
     // TTS初始化状态回调
     private var onInitStatus: ((TtsInitStatus, String?) -> Unit)? = null
+    // 保存当前初始化状态
+    private var currentInitStatus: TtsInitStatus? = null
+    private var currentEngineName: String? = null
 
     var onSentenceChanged: ((Int) -> Unit)? = null
     var onChapterFinished: (() -> Unit)? = null
@@ -69,6 +72,10 @@ class TtsManager(private val context: Context) {
 
     fun setOnInitStatusListener(listener: (TtsInitStatus, String?) -> Unit) {
         onInitStatus = listener
+        // 如果已经初始化完成，立即回调当前状态
+        currentInitStatus?.let { status ->
+            listener(status, currentEngineName)
+        }
     }
 
     private fun initializeTts() {
@@ -95,6 +102,7 @@ class TtsManager(private val context: Context) {
                 } else {
                     Log.e("TtsManager", "TTS init failed after $maxRetries attempts")
                     ttsReady = false
+                    currentInitStatus = TtsInitStatus.INIT_ERROR
                     onInitStatus?.invoke(TtsInitStatus.INIT_ERROR, "初始化失败，请检查TTS设置")
                 }
             }
@@ -116,6 +124,8 @@ class TtsManager(private val context: Context) {
                 ttsReady = true
                 tts.language = Locale.US
                 setupUtteranceListener()
+                currentInitStatus = TtsInitStatus.SUCCESS
+                currentEngineName = engineName
                 onInitStatus?.invoke(TtsInitStatus.SUCCESS, engineName)
                 return
             }
@@ -130,11 +140,15 @@ class TtsManager(private val context: Context) {
                 ttsReady = true
                 tts.language = systemLocale
                 setupUtteranceListener()
+                currentInitStatus = TtsInitStatus.SUCCESS
+                currentEngineName = engineName
                 onInitStatus?.invoke(TtsInitStatus.SUCCESS, engineName)
                 Log.w("TtsManager", "English not supported, using system language: $systemLocale")
             } else {
                 // 都不支持
                 ttsReady = false
+                currentInitStatus = TtsInitStatus.NO_ENGLISH_SUPPORT
+                currentEngineName = engineName
                 onInitStatus?.invoke(TtsInitStatus.NO_ENGLISH_SUPPORT, "当前引擎不支持英语和系统语言")
             }
         }
