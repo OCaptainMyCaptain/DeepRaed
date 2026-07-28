@@ -313,6 +313,11 @@ class ReaderViewModel @Inject constructor(
         if (state.isPlaying) {
             ttsManager.pause()
         } else {
+            // 检查TTS是否就绪
+            if (!uiState.value.ttsReady) {
+                showTtsError()
+                return
+            }
             // 每次开始朗读都重新加载，从当前滚动位置开始
             val currentChapterIdx = uiState.value.currentChapterIndex
             _lastTtsChapterIndex = currentChapterIdx

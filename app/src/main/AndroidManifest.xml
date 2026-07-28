@@ -31,6 +31,9 @@
             </intent-filter>
         </activity>
 
+        <!-- TTS服务声明 -->
+        <service android:name="android.intent.action.TTS_SERVICE" />
+
         <service
             android:name=".tts.TtsForegroundService"
             android:foregroundServiceType="mediaPlayback"

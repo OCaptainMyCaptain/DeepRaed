@@ -71,14 +71,24 @@ class TtsManager(private val context: Context) {
 
     private fun initializeTts() {
         // 枚举所有可用的TTS引擎
-        val availableEngines = getAvailableEngines()
+        val availableEngines = try {
+            val tempTts = TextToSpeech(context) { /* 临时实例 */ }
+            val engines = tempTts.engines
+            tempTts.shutdown()
+            engines
+        } catch (e: Exception) {
+            Log.e("TtsManager", "Failed to get engines", e)
+            emptyList()
+        }
+        
         Log.d("TtsManager", "Available TTS engines: ${availableEngines.map { it.name }}")
 
-        // 尝试找到支持英语的引擎
-        val bestEngine = findBestEngine(availableEngines)
+        // 优先选择Google TTS，其次选择第一个可用引擎
+        val bestEngine = availableEngines.find { it.name.contains("google", ignoreCase = true) }
+            ?: availableEngines.firstOrNull()
 
         if (bestEngine == null) {
-            Log.e("TtsManager", "No TTS engine found that supports English")
+            Log.e("TtsManager", "No TTS engine available")
             onInitStatus?.invoke(TtsInitStatus.NO_ENGINE, null)
             return
         }
@@ -98,41 +108,9 @@ class TtsManager(private val context: Context) {
         }, bestEngine.name)
     }
 
-    private fun getAvailableEngines(): List<TextToSpeech.EngineInfo> {
-        val tts = TextToSpeech(context) { /* 临时实例，仅用于获取引擎列表 */ }
-        val engines = tts.engines
-        tts.shutdown()
-        return engines
-    }
-
-    private fun findBestEngine(engines: List<TextToSpeech.EngineInfo>): TextToSpeech.EngineInfo? {
-        // 优先选择Google TTS
-        val googleEngine = engines.find { it.name.contains("google", ignoreCase = true) }
-        if (googleEngine != null && isEngineSupportsEnglish(googleEngine)) {
-            return googleEngine
-        }
-
-        // 其次选择任何支持英语的引擎
-        for (engine in engines) {
-            if (isEngineSupportsEnglish(engine)) {
-                return engine
-            }
-        }
-
-        // 如果没有支持英语的引擎，返回第一个可用引擎（后续会提示不支持英语）
-        return engines.firstOrNull()
-    }
-
-    private fun isEngineSupportsEnglish(engine: TextToSpeech.EngineInfo): Boolean {
-        // 创建临时TTS实例检查语言支持
-        val tempTts = TextToSpeech(context, { /* 不关心初始化状态 */ }, engine.name)
-        val result = tempTts.isLanguageAvailable(Locale.US)
-        tempTts.shutdown()
-        return result >= TextToSpeech.LANG_AVAILABLE
-    }
-
     private fun checkLanguageSupport() {
         tts?.let { tts ->
+            // 先设置语言，再检查
             val langResult = tts.isLanguageAvailable(Locale.US)
             Log.d("TtsManager", "English language support: $langResult")
 
