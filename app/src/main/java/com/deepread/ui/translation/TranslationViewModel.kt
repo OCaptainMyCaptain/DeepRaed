@@ -1,13 +1,14 @@
 package com.deepread.ui.translation
 
 import android.app.Application
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import androidx.lifecycle.AndroidViewModel
 import com.deepread.translation.BaiduTranslateService
 import com.deepread.translation.DictResult
 import com.deepread.translation.DictionaryService
 import com.deepread.translation.TranslationCache
-import com.deepread.tts.TtsInitStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewModelScope
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 
 data class TranslationUiState(
@@ -43,6 +45,8 @@ class TranslationViewModel @Inject constructor(
 
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private val retryCount = AtomicInteger(0)
+    private val maxRetries = 3
 
     init {
         initializeTts()
@@ -50,28 +54,43 @@ class TranslationViewModel @Inject constructor(
 
     private fun initializeTts() {
         val context = getApplication<Application>()
-        android.util.Log.d("TranslationVM", "Initializing TTS with default engine")
+        android.util.Log.d("TranslationVM", "Initializing TTS, attempt ${retryCount.get() + 1}")
 
-        // 直接使用默认引擎初始化TTS
+        // 清理旧实例
+        tts?.shutdown()
+        tts = null
+
+        // 使用默认引擎初始化TTS
         tts = TextToSpeech(context) { status ->
             android.util.Log.d("TranslationVM", "TTS init status: $status")
             if (status == TextToSpeech.SUCCESS) {
+                retryCount.set(0)
                 checkLanguageSupport()
             } else {
-                ttsReady = false
-                _uiState.value = _uiState.value.copy(
-                    ttsReady = false,
-                    ttsErrorMessage = "TTS初始化失败"
-                )
+                // 初始化失败，尝试重试
+                val currentRetry = retryCount.incrementAndGet()
+                if (currentRetry < maxRetries) {
+                    android.util.Log.w("TranslationVM", "TTS init failed, retrying in 1 second... ($currentRetry/$maxRetries)")
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        initializeTts()
+                    }, 1000)
+                } else {
+                    android.util.Log.e("TranslationVM", "TTS init failed after $maxRetries attempts")
+                    ttsReady = false
+                    _uiState.value = _uiState.value.copy(
+                        ttsReady = false,
+                        ttsErrorMessage = "TTS初始化失败，请检查TTS设置"
+                    )
+                }
             }
         }
     }
 
     private fun checkLanguageSupport() {
         tts?.let { tts ->
-            val engineName = tts.defaultEngine
+            val engineName = try { tts.defaultEngine } catch (e: Exception) { "unknown" }
             android.util.Log.d("TranslationVM", "Current TTS engine: $engineName")
-            
+
             val langResult = tts.isLanguageAvailable(Locale.US)
             android.util.Log.d("TranslationVM", "English language support: $langResult")
 

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 data class TtsState(
     val isPlaying: Boolean = false,
@@ -50,6 +51,8 @@ class TtsManager(private val context: Context) {
     private var fallbackHandler: Handler? = null
     private var fallbackRunnable: Runnable? = null
     private var sentenceMappings: List<SentenceMapping> = emptyList()
+    private val retryCount = AtomicInteger(0)
+    private val maxRetries = 3
 
     private val _state = MutableStateFlow(TtsState())
     val state: StateFlow<TtsState> = _state.asStateFlow()
@@ -69,18 +72,31 @@ class TtsManager(private val context: Context) {
     }
 
     private fun initializeTts() {
-        Log.d("TtsManager", "Initializing TTS with default engine")
+        Log.d("TtsManager", "Initializing TTS, attempt ${retryCount.get() + 1}")
         
-        // 直接使用默认引擎初始化TTS，不预先获取引擎列表
-        // 因为引擎绑定是异步的，提前获取列表可能返回空
+        // 清理旧实例
+        tts?.shutdown()
+        tts = null
+        
+        // 使用默认引擎初始化TTS
         tts = TextToSpeech(context) { status ->
             Log.d("TtsManager", "TTS init status: $status")
             if (status == TextToSpeech.SUCCESS) {
-                // 初始化成功，检查语言支持
+                retryCount.set(0)
                 checkLanguageSupport()
             } else {
-                ttsReady = false
-                onInitStatus?.invoke(TtsInitStatus.INIT_ERROR, "初始化失败，状态码: $status")
+                // 初始化失败，尝试重试
+                val currentRetry = retryCount.incrementAndGet()
+                if (currentRetry < maxRetries) {
+                    Log.w("TtsManager", "TTS init failed, retrying in 1 second... ($currentRetry/$maxRetries)")
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        initializeTts()
+                    }, 1000)
+                } else {
+                    Log.e("TtsManager", "TTS init failed after $maxRetries attempts")
+                    ttsReady = false
+                    onInitStatus?.invoke(TtsInitStatus.INIT_ERROR, "初始化失败，请检查TTS设置")
+                }
             }
         }
     }
@@ -88,7 +104,7 @@ class TtsManager(private val context: Context) {
     private fun checkLanguageSupport() {
         tts?.let { tts ->
             // 获取当前引擎信息
-            val engineName = tts.defaultEngine
+            val engineName = try { tts.defaultEngine } catch (e: Exception) { "unknown" }
             Log.d("TtsManager", "Current TTS engine: $engineName")
             
             // 检查英语支持
@@ -135,7 +151,7 @@ class TtsManager(private val context: Context) {
 
     fun isReady(): Boolean = ttsReady
 
-    fun getCurrentEngine(): String? = tts?.defaultEngine
+    fun getCurrentEngine(): String? = try { tts?.defaultEngine } catch (e: Exception) { null }
 
     /**
      * @param newSentences TTS 句子列表
