@@ -381,23 +381,46 @@ class ReaderViewModel @Inject constructor(
             android.util.Log.w("ReaderVM", "loadTts: chapter content is null")
             return
         }
+        
+        android.util.Log.d("ReaderVM", "loadTts: content length=${content.length}, first 100 chars=${content.take(100)}")
+        
         val sentences = SentenceSplitter.split(content)
         // 按 \n\n 分割段落，用于建立句子→段落映射
         val paragraphs = content.split(Regex("\n{2,}")).filter { it.isNotBlank() }
 
-        // 先加载句子和段落，建立映射
-        ttsManager.loadSentences(sentences, 0, paragraphs)
+        android.util.Log.d("ReaderVM", "loadTts: sentences=${sentences.size}, paragraphs=${paragraphs.size}")
 
         // 通过映射找到当前段落对应的句子起始索引
-        val mappings = ttsManager.getSentenceMappings()
-        val startIndex = if (startFromParagraph > 0 && mappings.isNotEmpty()) {
+        val startIndex = if (startFromParagraph > 0) {
             // 找到第一个属于 startFromParagraph 或之后段落的句子
-            val firstMatching = mappings.indexOfFirst { it.paragraphIndex >= startFromParagraph }
+            val tempMappings = buildSentenceMappings(sentences, paragraphs)
+            val firstMatching = tempMappings.indexOfFirst { it.paragraphIndex >= startFromParagraph }
             if (firstMatching >= 0) firstMatching else 0
         } else 0
 
-        android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences, startFrom=$startIndex (paragraph $startFromParagraph)")
+        android.util.Log.d("ReaderVM", "loadTts: startIndex=$startIndex (paragraph $startFromParagraph)")
         ttsManager.loadSentences(sentences, startIndex, paragraphs)
+    }
+    
+    private fun buildSentenceMappings(sentences: List<String>, paragraphs: List<String>): List<com.deepread.tts.SentenceMapping> {
+        val mappings = mutableListOf<com.deepread.tts.SentenceMapping>()
+        for ((sentenceIdx, sentence) in sentences.withIndex()) {
+            val trimmedSentence = sentence.trim()
+            if (trimmedSentence.isBlank()) continue
+            for ((paraIdx, paragraph) in paragraphs.withIndex()) {
+                val paraStart = paragraph.indexOf(trimmedSentence)
+                if (paraStart >= 0) {
+                    mappings.add(com.deepread.tts.SentenceMapping(
+                        sentenceIndex = sentenceIdx,
+                        paragraphIndex = paraIdx,
+                        startOffset = paraStart,
+                        endOffset = paraStart + trimmedSentence.length
+                    ))
+                    break
+                }
+            }
+        }
+        return mappings
     }
 
     private fun loadNextChapterForTts() {
