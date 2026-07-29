@@ -333,6 +333,7 @@ class ReaderViewModel @Inject constructor(
 
     fun stopTts() {
         ttsManager.stop()
+        _scrollToItem.value = null
     }
 
     fun ttsNext() {
@@ -658,6 +659,7 @@ data class ReaderUiState(
     val restoreChapterIndex: Int = 0,
     val restoreParagraphIndex: Int = 0,
     val restoreScrollOffset: Int = 0,
+    val shouldRestoreScroll: Boolean = false,  // 是否需要恢复滚动位置
     val isLoading: Boolean = true,
     val isDrawerOpen: Boolean = false,
     val displaySettings: DisplaySettings = DisplaySettings(),

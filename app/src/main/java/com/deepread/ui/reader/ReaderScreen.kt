@@ -315,7 +315,8 @@ fun ReaderScreen(
                         highlightStartOffset = ttsState.highlightStartOffset,
                         highlightEndOffset = ttsState.highlightEndOffset,
                         chapterContent = uiState.currentChapter?.content,
-                        showTtsControlBar = ttsState.isPlaying || ttsState.isPaused
+                        showTtsControlBar = ttsState.isPlaying || ttsState.isPaused,
+                        isTtsPlaying = ttsState.isPlaying
                     )
 
                     // 显示设置面板
@@ -505,7 +506,8 @@ fun ContinuousChapterContent(
     highlightStartOffset: Int = -1,
     highlightEndOffset: Int = -1,
     chapterContent: String? = null,
-    showTtsControlBar: Boolean = false
+    showTtsControlBar: Boolean = false,
+    isTtsPlaying: Boolean = false
 ) {
     val listState = rememberLazyListState()
     val hasRestored = remember { mutableStateOf(false) }
@@ -592,9 +594,9 @@ fun ContinuousChapterContent(
     val scrollToAllItemsIndex = if (scrollToParagraphIndex != null) paragraphToAllItemsIndex(scrollToParagraphIndex) else null
     val highlightAllItemsIndex = paragraphToAllItemsIndex(highlightParagraphIndex)
 
-    // TTS 自动滚动（只滚动到不可见的段落）
-    LaunchedEffect(scrollToAllItemsIndex) {
-        if (scrollToAllItemsIndex != null && scrollToAllItemsIndex >= 0 && scrollToAllItemsIndex < allItems.size) {
+    // TTS 自动滚动（只在播放时触发，只滚动到不可见的段落）
+    LaunchedEffect(scrollToAllItemsIndex, isTtsPlaying) {
+        if (isTtsPlaying && scrollToAllItemsIndex != null && scrollToAllItemsIndex >= 0 && scrollToAllItemsIndex < allItems.size) {
             val firstVisible = listState.firstVisibleItemIndex
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             if (scrollToAllItemsIndex < firstVisible || scrollToAllItemsIndex > lastVisible) {
