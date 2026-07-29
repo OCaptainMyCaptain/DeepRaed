@@ -197,7 +197,11 @@ class ReaderViewModel @Inject constructor(
 
     fun updateCurrentChapter(index: Int) {
         if (index != _uiState.value.currentChapterIndex) {
-            _uiState.value = _uiState.value.copy(currentChapterIndex = index)
+            val chapter = _uiState.value.chapters.getOrNull(index)
+            _uiState.value = _uiState.value.copy(
+                currentChapterIndex = index,
+                currentChapter = chapter
+            )
         }
     }
 
