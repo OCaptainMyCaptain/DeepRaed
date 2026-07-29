@@ -72,6 +72,18 @@ class ReaderViewModel @Inject constructor(
         loadBook()
         collectDisplaySettings()
         ttsManager.onChapterFinished = { loadNextChapterForTts() }
+
+        // 监听TTS初始化状态
+        ttsManager.setOnInitStatusListener { status, engineName ->
+            val errorMessage = when (status) {
+                com.deepread.tts.TtsInitStatus.SUCCESS -> null
+                com.deepread.tts.TtsInitStatus.NO_ENGINE -> "没有可用的TTS引擎，请安装Google TTS"
+                com.deepread.tts.TtsInitStatus.NO_ENGLISH_SUPPORT -> "当前TTS引擎不支持英语，请安装Google TTS"
+                com.deepread.tts.TtsInitStatus.INIT_ERROR -> "TTS初始化失败"
+            }
+            _uiState.value = _uiState.value.copy(ttsErrorMessage = errorMessage)
+        }
+
         // 监听句子变化，触发自动滚动（只在句子索引真正变化时）
         var lastSentenceIndex = -1
         viewModelScope.launch {
@@ -185,7 +197,11 @@ class ReaderViewModel @Inject constructor(
 
     fun updateCurrentChapter(index: Int) {
         if (index != _uiState.value.currentChapterIndex) {
-            _uiState.value = _uiState.value.copy(currentChapterIndex = index)
+            val chapter = _uiState.value.chapters.getOrNull(index)
+            _uiState.value = _uiState.value.copy(
+                currentChapterIndex = index,
+                currentChapter = chapter
+            )
         }
     }
 
@@ -298,6 +314,11 @@ class ReaderViewModel @Inject constructor(
         if (state.isPlaying) {
             ttsManager.pause()
         } else {
+            // 检查TTS是否就绪
+            if (!ttsManager.isReady()) {
+                showTtsError()
+                return
+            }
             // 每次开始朗读都重新加载，从当前滚动位置开始
             val currentChapterIdx = uiState.value.currentChapterIndex
             _lastTtsChapterIndex = currentChapterIdx
@@ -330,6 +351,15 @@ class ReaderViewModel @Inject constructor(
         ttsManager.startTimer(minutes)
     }
 
+    fun clearTtsError() {
+        _uiState.value = _uiState.value.copy(ttsErrorMessage = null)
+    }
+
+    fun showTtsError() {
+        val errorMessage = _uiState.value.ttsErrorMessage ?: "TTS引擎未就绪，请在设置中配置TTS"
+        _uiState.value = _uiState.value.copy(ttsErrorMessage = errorMessage)
+    }
+
     fun onTouchEvent(event: android.view.MotionEvent) {
         idleDetector.onTouchEvent(event)
     }
@@ -355,23 +385,46 @@ class ReaderViewModel @Inject constructor(
             android.util.Log.w("ReaderVM", "loadTts: chapter content is null")
             return
         }
+        
+        android.util.Log.d("ReaderVM", "loadTts: content length=${content.length}, first 100 chars=${content.take(100)}")
+        
         val sentences = SentenceSplitter.split(content)
         // 按 \n\n 分割段落，用于建立句子→段落映射
         val paragraphs = content.split(Regex("\n{2,}")).filter { it.isNotBlank() }
 
-        // 先加载句子和段落，建立映射
-        ttsManager.loadSentences(sentences, 0, paragraphs)
+        android.util.Log.d("ReaderVM", "loadTts: sentences=${sentences.size}, paragraphs=${paragraphs.size}")
 
         // 通过映射找到当前段落对应的句子起始索引
-        val mappings = ttsManager.getSentenceMappings()
-        val startIndex = if (startFromParagraph > 0 && mappings.isNotEmpty()) {
+        val startIndex = if (startFromParagraph > 0) {
             // 找到第一个属于 startFromParagraph 或之后段落的句子
-            val firstMatching = mappings.indexOfFirst { it.paragraphIndex >= startFromParagraph }
+            val tempMappings = buildSentenceMappings(sentences, paragraphs)
+            val firstMatching = tempMappings.indexOfFirst { it.paragraphIndex >= startFromParagraph }
             if (firstMatching >= 0) firstMatching else 0
         } else 0
 
-        android.util.Log.d("ReaderVM", "loadTts: ${sentences.size} sentences, startFrom=$startIndex (paragraph $startFromParagraph)")
+        android.util.Log.d("ReaderVM", "loadTts: startIndex=$startIndex (paragraph $startFromParagraph)")
         ttsManager.loadSentences(sentences, startIndex, paragraphs)
+    }
+    
+    private fun buildSentenceMappings(sentences: List<String>, paragraphs: List<String>): List<com.deepread.tts.SentenceMapping> {
+        val mappings = mutableListOf<com.deepread.tts.SentenceMapping>()
+        for ((sentenceIdx, sentence) in sentences.withIndex()) {
+            val trimmedSentence = sentence.trim()
+            if (trimmedSentence.isBlank()) continue
+            for ((paraIdx, paragraph) in paragraphs.withIndex()) {
+                val paraStart = paragraph.indexOf(trimmedSentence)
+                if (paraStart >= 0) {
+                    mappings.add(com.deepread.tts.SentenceMapping(
+                        sentenceIndex = sentenceIdx,
+                        paragraphIndex = paraIdx,
+                        startOffset = paraStart,
+                        endOffset = paraStart + trimmedSentence.length
+                    ))
+                    break
+                }
+            }
+        }
+        return mappings
     }
 
     private fun loadNextChapterForTts() {
@@ -616,5 +669,6 @@ data class ReaderUiState(
     val editingNote: Note? = null,  // 非null表示编辑模式
     val notes: List<Note> = emptyList(),
     val showNoteList: Boolean = false,
-    val highlights: List<Highlight> = emptyList()
+    val highlights: List<Highlight> = emptyList(),
+    val ttsErrorMessage: String? = null
 )
