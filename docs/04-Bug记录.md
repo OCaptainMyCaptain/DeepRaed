@@ -70,7 +70,8 @@
 | 7 | 朗读 | 部分情况从章节开头朗读 | 点击朗读后，偶尔从章节第一句开始而非屏幕顶部位置 | P1 | ✅ 已关闭 | 新增 _currentScrollParagraphIndex 独立跟踪滚动位置，toggleTts 每次从当前位置重新加载 |
 | 8 | 朗读 | 控制条遮挡底部内容 | 朗读控制条弹出后遮住屏幕最下方的一段文字 | P3 | ⚪ 暂不处理 | |
 | 9 | 朗读 | 句号误判 | 遇到带.作为间隔的单词（如人名 J.K.）会当成句子结尾，导致分句碎片化 | P2 | ⚪ 暂不处理 | |
-| 10 | 朗读 | TTS初始化失败 | 小米12 Ultra等手机，TTS init status: -1，朗读和单词发音均不可用 | P1 | 🟢已修复 | 枚举系统TTS引擎，选择支持英语的引擎；添加错误提示对话框，引导用户跳转TTS设置页 |
+| 10 | 朗读 | TTS初始化失败 | 小米12 Ultra等手机，TTS init status: -1，朗读和单词发音均不可用 | P1 | 🟢已修复 | 根因：AndroidManifest.xml缺少`<queries>`声明，Android11+无法发现TTS引擎。修复：添加queries声明+重试机制+语言回退+状态同步 |
+| 11 | 朗读 | 朗读点击没反应 | 点击朗读按钮，单词发音正常，但朗读没反应 | P1 | 🟢已修复 | updateCurrentChapter只更新index未更新currentChapter对象，导致content为空。修复：同步更新currentChapter |
 
 ---
 
