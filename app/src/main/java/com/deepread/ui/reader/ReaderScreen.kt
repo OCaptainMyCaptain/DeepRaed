@@ -340,9 +340,13 @@ fun ReaderScreen(
                             dictResult = translationUiState.dictResult,
                             translationResult = translationUiState.translationResult,
                             selectedEngine = translationUiState.selectedEngine,
+                            engineTabs = translationUiState.engineTabs,
                             onEngineSwitch = { translationViewModel.switchEngine(it) },
                             onSpeak = { translationViewModel.speak(it) },
-                            onDismiss = { translationViewModel.dismiss() }
+                            onDismiss = { translationViewModel.dismiss() },
+                            grammarResult = translationUiState.grammarResult,
+                            isAnalyzing = translationUiState.isAnalyzing,
+                            onAnalyzeGrammar = { translationViewModel.analyzeGrammar() }
                         )
                     }
 

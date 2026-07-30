@@ -55,6 +55,13 @@
 | 9 | 翻译 | 选区无法跨段落 | 长按选词后拖动手柄，无法跨越段落边界选择多段文本 | P3 | ⚪ 暂不处理 | 需将选区状态从 RichParagraph 提升到 ContinuousChapterContent，新增全局手柄 Overlay，处理 LazyColumn 虚拟化。预估 3-5 天工作量 |
 | 10 | 翻译 | 操作栏被遮盖 | 选择整段文本时，浮动操作栏被下一层内容覆盖，无法点击 | P1 | ✅ 已关闭 | 工具栏改用 Popup(focusable=false) 浮在最上层 |
 | 11 | 翻译 | 操作栏超出屏幕 | 选区靠右时，浮动操作栏超出屏幕右边界，无法操作 | P1 | ✅ 已关闭 | Popup 由系统管理位置，自动处理屏幕边界 |
+| 12 |  | base url默认配置错误 | 以Mimo为例，baseurl为https://token-plan-cn.xiaomimimo.com/，但默认配置不是，考虑baseurl会根据API接口或token变化，建议不要有默认 | P1 | ✅ 已关闭 | MiMo预设默认改为裸base（/v1）；callApi仅在URL不含/chat/completions时追加，避免留空保存导致双重拼接404；baseurl仍可用户覆盖 |
+| 13 |  | 词典AI分析 | 翻译卡片，tab切换到词典，点击AI分析，显示了结果，实际应该不支持 | P1 | ✅ 已关闭 | AI分析按钮改为按当前选中引擎判断是否可用（词典/经典百度翻译禁用）；analyzeGrammar对dict/baidu直接返回不支持提示 |
+| 14 |  | AI分析展示不完全 | 翻译卡片，点击AI分析，结果比较长，可以滑动一部分，但不能滑动到结果底部 | P1 | ✅ 已关闭 | 初版：分析结果文本块加独立滚动容器（heightIn(max=220dp)+verticalScroll）；**优化**：该内层独立滚动与ModalBottomSheet整卡拖拽收起产生嵌套滚动手势冲突（向下滑看前文会误触整卡收起），改为移除内层独立滚动区、整张sheet内容统一为单一verticalScroll容器，冲突消失 |
+| 15 |  | AI分析没有缓存 | 翻译卡片，点击AI分析，退出，重新点击相同词句，会重新调用模型（大模型翻译时缓存的，但是AI分析没有） | P1 | ✅ 已关闭 | TranslationCache新增getCachedAnalysis/saveAnalysis；analyzeGrammar接入缓存，key=analysis::<engine> |
+| 16 |  | AI分析太慢 | 翻译卡片，点击AI分析，要很长时间才显示结果，考虑流式输出 | P3 | ⚪ 暂不处理 | 流式需重构callApi返回类型+UI增量渲染，风险较高且与当前稳定流程冲突，暂缓 |
+| 17 |  | AI分析优化 | 1.针对单独单词，不进行AI分析，省点token | P2 | ✅ 已关闭 | analyzeGrammar对单词（isWord）直接跳过，不调用模型 |
+|  |  |  |  |  |  |  |
 
 ---
 

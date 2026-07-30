@@ -40,6 +40,23 @@ class TranslationCache @Inject constructor(
         )
     }
 
+    /** AI 分析结果缓存：以 analysis::<engine> 为 key，避免与翻译缓存冲突。 */
+    suspend fun getCachedAnalysis(text: String, engine: String): String? = withContext(Dispatchers.IO) {
+        cacheDao.getCache(text, "analysis::$engine")?.result
+    }
+
+    suspend fun saveAnalysis(text: String, engine: String, result: String) = withContext(Dispatchers.IO) {
+        cacheDao.insert(
+            TranslationCache(
+                text = text,
+                engine = "analysis::$engine",
+                result = result,
+                isWord = false,
+                expireTime = System.currentTimeMillis() + ttlMs
+            )
+        )
+    }
+
     private fun isWord(text: String): Boolean {
         val trimmed = text.trim()
         // 单词判定：只包含字母和空格，且长度 < 30
