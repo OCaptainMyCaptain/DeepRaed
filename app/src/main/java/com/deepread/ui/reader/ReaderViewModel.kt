@@ -78,7 +78,7 @@ class ReaderViewModel @Inject constructor(
             val errorMessage = when (status) {
                 com.deepread.tts.TtsInitStatus.SUCCESS -> null
                 com.deepread.tts.TtsInitStatus.NO_ENGINE -> "没有可用的TTS引擎，请安装Google TTS"
-                com.deepread.tts.TtsInitStatus.NO_ENGLISH_SUPPORT -> "当前TTS引擎不支持英语，请安装Google TTS"
+                com.deepread.tts.TtsInitStatus.NO_ENGLISH_SUPPORT -> "当前TTS引擎缺少语音数据，请在系统设置中安装中/英文语音包"
                 com.deepread.tts.TtsInitStatus.INIT_ERROR -> "TTS初始化失败"
             }
             _uiState.value = _uiState.value.copy(ttsErrorMessage = errorMessage)
@@ -91,6 +91,10 @@ class ReaderViewModel @Inject constructor(
                 if (state.isPlaying && state.highlightParagraphIndex >= 0 && state.currentSentenceIndex != lastSentenceIndex) {
                     lastSentenceIndex = state.currentSentenceIndex
                     _scrollToItem.value = state.highlightParagraphIndex
+                }
+                if (!state.isPlaying) {
+                    lastSentenceIndex = -1
+                    _scrollToItem.value = null
                 }
                 // TTS播放时暂停闲置检测，TTS停止时恢复
                 if (state.isPlaying) {
@@ -192,6 +196,7 @@ class ReaderViewModel @Inject constructor(
             restoreScrollOffset = 0
         )
         saveProgress(index, 0, 0)
+        _scrollToItem.value = null
         isNavigating = false
     }
 
@@ -388,7 +393,12 @@ class ReaderViewModel @Inject constructor(
         }
         
         android.util.Log.d("ReaderVM", "loadTts: content length=${content.length}, first 100 chars=${content.take(100)}")
-        
+
+        val localeOk = ttsManager.setLocaleForLanguage(content)
+        if (!localeOk) {
+            android.util.Log.w("ReaderVM", "loadTts: locale switch failed, TTS reinitializing in background")
+            // 引擎正在后台重建，句子的加载仍然完成以便重建后立即可用
+        }
         val sentences = SentenceSplitter.split(content)
         // 按 \n\n 分割段落，用于建立句子→段落映射
         val paragraphs = content.split(Regex("\n{2,}")).filter { it.isNotBlank() }
@@ -647,7 +657,9 @@ class ReaderViewModel @Inject constructor(
         super.onCleared()
         readingTimer.pause()  // pause时会自动保存时长
         idleDetector.stop()
-        ttsManager.shutdown()
+        // 不销毁TTS引擎，只停止播放并清理回调，避免切书后引擎无法恢复
+        ttsManager.stop()
+        ttsManager.onChapterFinished = null
     }
 }
 

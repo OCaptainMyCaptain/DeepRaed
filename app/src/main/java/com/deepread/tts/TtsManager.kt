@@ -53,6 +53,10 @@ class TtsManager(private val context: Context) {
     private var sentenceMappings: List<SentenceMapping> = emptyList()
     private val retryCount = AtomicInteger(0)
     private val maxRetries = 3
+    private val consecutiveErrors = AtomicInteger(0)
+    private val maxConsecutiveErrors = 5
+    // 目标 locale，供 checkLanguageSupport() 按需初始化
+    private var pendingLocale: Locale = Locale.US
 
     private val _state = MutableStateFlow(TtsState())
     val state: StateFlow<TtsState> = _state.asStateFlow()
@@ -112,18 +116,16 @@ class TtsManager(private val context: Context) {
 
     private fun checkLanguageSupport() {
         tts?.let { tts ->
-            // 获取当前引擎信息
             val engineName = try { tts.defaultEngine } catch (e: Exception) { "unknown" }
-            Log.d("TtsManager", "Current TTS engine: $engineName")
-            
-            // 先尝试英语
-            val englishResult = tts.isLanguageAvailable(Locale.US)
-            Log.d("TtsManager", "English language support: $englishResult")
+            Log.d("TtsManager", "Current TTS engine: $engineName, pendingLocale=$pendingLocale")
 
-            if (englishResult >= TextToSpeech.LANG_AVAILABLE) {
-                // 支持英语
+            // 优先尝试 pendingLocale（由 setLocaleForLanguage 设置，默认 Locale.US）
+            val targetResult = tts.isLanguageAvailable(pendingLocale)
+            Log.d("TtsManager", "Target locale ($pendingLocale) support: $targetResult")
+
+            if (targetResult >= TextToSpeech.LANG_AVAILABLE) {
+                tts.language = pendingLocale
                 ttsReady = true
-                tts.language = Locale.US
                 setupUtteranceListener()
                 currentInitStatus = TtsInitStatus.SUCCESS
                 currentEngineName = engineName
@@ -131,26 +133,42 @@ class TtsManager(private val context: Context) {
                 return
             }
 
-            // 英语不支持，尝试系统语言
+            // pendingLocale 不可用，尝试另一个主要语言作为 fallback
+            val fallbackLocale = if (pendingLocale.language == "zh") Locale.US else Locale.SIMPLIFIED_CHINESE
+            val fallbackResult = tts.isLanguageAvailable(fallbackLocale)
+            Log.d("TtsManager", "Fallback locale ($fallbackLocale) support: $fallbackResult")
+
+            if (fallbackResult >= TextToSpeech.LANG_AVAILABLE) {
+                tts.language = fallbackLocale
+                pendingLocale = fallbackLocale
+                ttsReady = true
+                setupUtteranceListener()
+                currentInitStatus = TtsInitStatus.SUCCESS
+                currentEngineName = engineName
+                Log.w("TtsManager", "$pendingLocale not supported, using fallback: $fallbackLocale")
+                onInitStatus?.invoke(TtsInitStatus.SUCCESS, engineName)
+                return
+            }
+
+            // fallback 也不支持，尝试系统默认语言
             val systemLocale = Locale.getDefault()
             val systemResult = tts.isLanguageAvailable(systemLocale)
             Log.d("TtsManager", "System language ($systemLocale) support: $systemResult")
 
             if (systemResult >= TextToSpeech.LANG_AVAILABLE) {
-                // 支持系统语言
-                ttsReady = true
                 tts.language = systemLocale
+                pendingLocale = systemLocale
+                ttsReady = true
                 setupUtteranceListener()
                 currentInitStatus = TtsInitStatus.SUCCESS
                 currentEngineName = engineName
+                Log.w("TtsManager", "Using system language fallback: $systemLocale")
                 onInitStatus?.invoke(TtsInitStatus.SUCCESS, engineName)
-                Log.w("TtsManager", "English not supported, using system language: $systemLocale")
             } else {
-                // 都不支持
                 ttsReady = false
                 currentInitStatus = TtsInitStatus.NO_ENGLISH_SUPPORT
                 currentEngineName = engineName
-                onInitStatus?.invoke(TtsInitStatus.NO_ENGLISH_SUPPORT, "当前引擎不支持英语和系统语言")
+                onInitStatus?.invoke(TtsInitStatus.NO_ENGLISH_SUPPORT, "当前引擎不支持所需语言，请安装语音包")
             }
         }
     }
@@ -159,10 +177,19 @@ class TtsManager(private val context: Context) {
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onDone(utteranceId: String?) {
                 Log.d("TtsManager", "Utterance done: $utteranceId")
+                consecutiveErrors.set(0)
                 Handler(Looper.getMainLooper()).post { playNext() }
             }
             override fun onError(utteranceId: String?) {
                 Log.e("TtsManager", "Utterance error: $utteranceId")
+                val errors = consecutiveErrors.incrementAndGet()
+                if (errors >= maxConsecutiveErrors) {
+                    Log.e("TtsManager", "Too many consecutive errors ($errors), stopping TTS")
+                    Handler(Looper.getMainLooper()).post {
+                        _state.value = _state.value.copy(isPlaying = false)
+                    }
+                    return
+                }
                 Handler(Looper.getMainLooper()).post { playNext() }
             }
             override fun onStart(utteranceId: String?) {
@@ -289,6 +316,56 @@ class TtsManager(private val context: Context) {
         _state.value = _state.value.copy(speed = clamped)
     }
 
+    /**
+     * 根据文本内容切换到合适的 TTS locale
+     * 如果 TTS 实例已被销毁，会自动触发重新初始化
+     * @return true 表示 locale 已就绪，可以立即朗读
+     */
+    fun setLocaleForLanguage(text: String): Boolean {
+        // 如果 TTS 被销毁了（如App进程重启），重新初始化
+        if (tts == null) {
+            val isChinese = text.any { it in '\u4e00'..'\u9fff' }
+            pendingLocale = if (isChinese) Locale.SIMPLIFIED_CHINESE else Locale.US
+            Log.w("TtsManager", "TTS is null, auto-reinitializing with pendingLocale=$pendingLocale")
+            initializeTts()
+            return false
+        }
+
+        val isChinese = text.any { it in '\u4e00'..'\u9fff' }
+        val targetLocale = if (isChinese) Locale.SIMPLIFIED_CHINESE else Locale.US
+
+        // 已经是目标 locale，无需切换
+        val currentLocale = try { tts?.language } catch (e: Exception) { null }
+        if (currentLocale != null && currentLocale.language == targetLocale.language) {
+            pendingLocale = targetLocale
+            return true
+        }
+
+        pendingLocale = targetLocale
+
+        // 检查目标语言是否可用，直接用 setLanguage 切换（不销毁引擎）
+        val result = tts?.isLanguageAvailable(targetLocale) ?: TextToSpeech.LANG_NOT_SUPPORTED
+        if (result >= TextToSpeech.LANG_AVAILABLE) {
+            val setResult = tts?.setLanguage(targetLocale) ?: TextToSpeech.LANG_NOT_SUPPORTED
+            if (setResult >= TextToSpeech.LANG_AVAILABLE) {
+                consecutiveErrors.set(0)
+                Log.d("TtsManager", "Locale switched to $targetLocale, setLanguage result=$setResult")
+                return true
+            }
+            Log.w("TtsManager", "setLanguage returned $setResult for $targetLocale, engine may need reinit")
+        }
+
+        // 引擎不支持目标语言 → 记录错误，但保留当前引擎（用户可手动切书）
+        Log.w("TtsManager", "Locale $targetLocale not available, keeping current engine")
+        return false
+    }
+
+    private fun cancelFallback() {
+        fallbackRunnable?.let { fallbackHandler?.removeCallbacks(it) }
+        fallbackHandler = null
+        fallbackRunnable = null
+    }
+
     fun startTimer(minutes: Int) {
         stopTimer()
         timerHandler = Handler(Looper.getMainLooper())
@@ -313,24 +390,35 @@ class TtsManager(private val context: Context) {
         val sentence = sentences[currentIndex]
         Log.d("TtsManager", "speakCurrent: [$currentIndex/${sentences.size}] ${sentence.take(50)}...")
         tts?.setSpeechRate(_state.value.speed)
-        tts?.speak(sentence, TextToSpeech.QUEUE_FLUSH, null, "sentence_$currentIndex")
+        val result = tts?.speak(sentence, TextToSpeech.QUEUE_FLUSH, null, "sentence_$currentIndex")
+        if (result != TextToSpeech.SUCCESS) {
+            val errors = consecutiveErrors.incrementAndGet()
+            Log.e("TtsManager", "speak returned $result for sentence $currentIndex, errors=$errors")
+            if (errors >= maxConsecutiveErrors) {
+                Log.e("TtsManager", "Too many speak failures ($errors), stopping TTS")
+                _state.value = _state.value.copy(isPlaying = false)
+                return
+            }
+            Handler(Looper.getMainLooper()).post { playNext() }
+            return
+        }
         updateState()
 
-        // 兜底：如果 onDone 回调未触发，预估句子时长后自动下一局
+        // 兜底：如果 onDone 回调未触发，预估句子时长后自动下一句
         cancelFallback()
         val estimatedMs = ((sentence.length * 200L) / _state.value.speed.toDouble()).toLong().coerceIn(2000L, 30000L)
         fallbackHandler = Handler(Looper.getMainLooper())
         fallbackRunnable = Runnable {
-            Log.d("TtsManager", "Fallback: onDone not received, forcing next sentence")
-            playNext()
+            val errors = consecutiveErrors.incrementAndGet()
+            Log.w("TtsManager", "Fallback: onDone not received for sentence $currentIndex, consecutiveErrors=$errors")
+            if (errors >= maxConsecutiveErrors) {
+                Log.e("TtsManager", "Too many fallback triggers ($errors), stopping TTS")
+                _state.value = _state.value.copy(isPlaying = false)
+            } else {
+                playNext()
+            }
         }
         fallbackHandler?.postDelayed(fallbackRunnable!!, estimatedMs)
-    }
-
-    private fun cancelFallback() {
-        fallbackRunnable?.let { fallbackHandler?.removeCallbacks(it) }
-        fallbackHandler = null
-        fallbackRunnable = null
     }
 
     private fun playNext() {
@@ -362,6 +450,9 @@ class TtsManager(private val context: Context) {
         stop()
         tts?.shutdown()
         tts = null
+        ttsReady = false
+        currentInitStatus = null
+        currentEngineName = null
     }
 
     companion object {
