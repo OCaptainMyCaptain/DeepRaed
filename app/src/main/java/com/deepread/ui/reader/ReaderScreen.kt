@@ -910,20 +910,21 @@ private fun renderItemsToBitmap(
     totalHeight += paddingPx + (40 * density).toInt() // 底部留白
 
     // ── 创建 Bitmap & Canvas ──
-    val bitmap = Bitmap.createBitmap(widthPx, totalHeight.coAtLeast(1), Bitmap.Config.ARGB_8888)
+    val bitmap = Bitmap.createBitmap(widthPx, totalHeight.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
 
     // 背景：根据主题取色（SEPIA 用米白，其他用 surface 近似）
-    val bgColor = when (displaySettings.theme) {
-        "sepia" -> AndroidColor.rgb(0xF5, 0xF0, 0xE1)  // 米白
+    val bgColor = when (displaySettings.themeMode) {
+        com.deepread.data.ThemeMode.SEPIA -> AndroidColor.rgb(0xF5, 0xF0, 0xE1)  // 米白
+        com.deepread.data.ThemeMode.DARK -> AndroidColor.rgb(0x2B, 0x2B, 0x2B)   // 深色
         else -> AndroidColor.rgb(0xFA, 0xFA, 0xFA)       // 近白
     }
     canvas.drawColor(bgColor)
 
     // 文字颜色也随主题
-    val textColor = when (displaySettings.theme) {
-        "sepia" -> AndroidColor.rgb(0x5D, 0x4B, 0x32)   // 深棕
-        "dark" -> AndroidColor.rgb(0xE0, 0xE0, 0xE0)    // 浅灰
+    val textColor = when (displaySettings.themeMode) {
+        com.deepread.data.ThemeMode.SEPIA -> AndroidColor.rgb(0x5D, 0x4B, 0x32)   // 深棕
+        com.deepread.data.ThemeMode.DARK -> AndroidColor.rgb(0xE0, 0xE0, 0xE0)    // 浅灰
         else -> AndroidColor.BLACK
     }
     bodyPaint.color = textColor
