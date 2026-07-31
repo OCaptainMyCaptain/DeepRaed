@@ -89,10 +89,31 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import android.content.ContentValues
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Dialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Surface
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.captureToImage
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.rememberGraphicsLayer
 import com.deepread.data.DisplaySettings
 import com.deepread.tts.TtsState
 import com.deepread.ui.translation.TranslationCard
 import com.deepread.ui.translation.TranslationViewModel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -167,6 +188,7 @@ fun ReaderScreen(
             )
         }
     ) {
+        var showLongScreenshot by remember { mutableStateOf(false) }
         Scaffold(
             topBar = {
                 ReaderTopBar(
@@ -174,7 +196,8 @@ fun ReaderScreen(
                     onBack = onBack,
                     onBookmark = { viewModel.toggleBookmarkList() },
                     onNote = { viewModel.toggleNoteList() },
-                    onDrawer = { viewModel.openDrawer() }
+                    onDrawer = { viewModel.openDrawer() },
+                    onScreenshot = { showLongScreenshot = true }
                 )
             },
             bottomBar = {
@@ -323,7 +346,9 @@ fun ReaderScreen(
                         isTtsPlaying = ttsState.isPlaying,
                         onAnnotationClick = { label, content ->
                             annotationState = label to content
-                        }
+                        },
+                        showLongScreenshot = showLongScreenshot,
+                        onCloseLongScreenshot = { showLongScreenshot = false }
                     )
 
                     // 角标（注/译）弹窗
@@ -441,7 +466,8 @@ fun ReaderTopBar(
     onBack: () -> Unit,
     onBookmark: () -> Unit,
     onNote: () -> Unit,
-    onDrawer: () -> Unit
+    onDrawer: () -> Unit,
+    onScreenshot: () -> Unit = {}
 ) {
     TopAppBar(
         title = {
@@ -466,6 +492,9 @@ fun ReaderTopBar(
             }
             IconButton(onClick = onDrawer) {
                 Icon(Icons.AutoMirrored.Filled.List, contentDescription = "目录")
+            }
+            IconButton(onClick = onScreenshot) {
+                Icon(Icons.Default.CropFree, contentDescription = "长截屏")
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(
@@ -538,7 +567,9 @@ fun ContinuousChapterContent(
     highlightEndOffset: Int = -1,
     chapterContent: String? = null,
     showTtsControlBar: Boolean = false,
-    isTtsPlaying: Boolean = false
+    isTtsPlaying: Boolean = false,
+    showLongScreenshot: Boolean = false,
+    onCloseLongScreenshot: () -> Unit = {}
 ) {
     val listState = rememberLazyListState()
     val hasRestored = remember { mutableStateOf(false) }
@@ -725,6 +756,256 @@ fun ContinuousChapterContent(
         // 底部间距：基础80dp + TTS控制条高度（约120dp）
         val bottomPadding = if (showTtsControlBar) 200.dp else 80.dp
         item { Spacer(modifier = Modifier.height(bottomPadding)) }
+    }
+
+    if (showLongScreenshot) {
+        LongScreenshotDialog(
+            allItems = allItems,
+            displaySettings = displaySettings,
+            currentVisibleIndex = listState.firstVisibleItemIndex,
+            onDismiss = onCloseLongScreenshot
+        )
+    }
+}
+
+// ===================== 长截屏（Long Screenshot）=====================
+
+enum class ScreenshotScope(val label: String) {
+    CHAPTER("本章"),
+    FROM_HERE("从当前位置"),
+    BOOK("全书")
+}
+
+/**
+ * 计算长截屏截取范围 [start, end)。
+ * - BOOK：整本
+ * - CHAPTER：当前可见章节（含章节标题）到下一章标题之前
+ * - FROM_HERE：从当前可见段落到本章末尾
+ */
+fun computeScreenshotRange(
+    allItems: List<ChapterContentItem>,
+    currentVisibleIndex: Int,
+    mode: ScreenshotScope
+): Pair<Int, Int> {
+    if (allItems.isEmpty()) return 0 to 0
+    val safeIndex = currentVisibleIndex.coerceIn(0, allItems.lastIndex)
+    return when (mode) {
+        ScreenshotScope.BOOK -> 0 to allItems.size
+        ScreenshotScope.CHAPTER, ScreenshotScope.FROM_HERE -> {
+            var headerIdx = safeIndex
+            while (headerIdx >= 0 && allItems[headerIdx] !is ChapterContentItem.ChapterHeader) headerIdx--
+            if (headerIdx < 0) headerIdx = 0
+            var nextHeader = -1
+            for (i in safeIndex + 1 until allItems.size) {
+                if (allItems[i] is ChapterContentItem.ChapterHeader) { nextHeader = i; break }
+            }
+            val end = if (nextHeader >= 0) nextHeader else allItems.size
+            val start = if (mode == ScreenshotScope.FROM_HERE) {
+                if (allItems[safeIndex] is ChapterContentItem.ChapterHeader) headerIdx else safeIndex
+            } else headerIdx
+            start to end
+        }
+    }
+}
+
+/** 将 Bitmap 存入系统相册（Pictures/DeepRead），返回可分享的 MediaStore Uri；失败返回 null。 */
+fun saveBitmapToGallery(context: android.content.Context, bitmap: Bitmap): Uri? {
+    val filename = "DeepRead_${System.currentTimeMillis()}.png"
+    val values = ContentValues().apply {
+        put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/DeepRead")
+    }
+    val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+    return try {
+        context.contentResolver.openOutputStream(uri)?.use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        uri
+    } catch (e: Exception) {
+        try { context.contentResolver.delete(uri, null, null) } catch (_: Exception) {}
+        null
+    }
+}
+
+/** 通过系统分享面板分享图片 Uri。 */
+fun shareImageUri(context: android.content.Context, uri: Uri) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "image/png"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "分享长图"))
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun LongScreenshotDialog(
+    allItems: List<ChapterContentItem>,
+    displaySettings: DisplaySettings,
+    currentVisibleIndex: Int,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val graphicsLayer = rememberGraphicsLayer()
+    val scope = rememberCoroutineScope()
+
+    var scopeMode by remember { mutableStateOf(ScreenshotScope.CHAPTER) }
+    val (rangeStart, rangeEnd) = remember(allItems, currentVisibleIndex, scopeMode) {
+        computeScreenshotRange(allItems, currentVisibleIndex, scopeMode)
+    }
+
+    var isBusy by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    val fontFamily = when (displaySettings.fontFamily) {
+        com.deepread.data.FontFamily.SERIF -> androidx.compose.ui.text.font.FontFamily.Serif
+        com.deepread.data.FontFamily.MONOSPACE -> androidx.compose.ui.text.font.FontFamily.Monospace
+        else -> androidx.compose.ui.text.font.FontFamily.Default
+    }
+    val background = MaterialTheme.colorScheme.surface
+    val textColor = MaterialTheme.colorScheme.onSurface
+
+    fun captureAndConsume(share: Boolean) {
+        if (rangeStart >= rangeEnd) {
+            statusMessage = "当前范围没有可截取的内容"
+            return
+        }
+        isBusy = true
+        statusMessage = null
+        scope.launch {
+            try {
+                val bitmap = graphicsLayer.captureToImage().asAndroidBitmap()
+                val uri = saveBitmapToGallery(context, bitmap)
+                if (uri != null) {
+                    statusMessage = "已保存到相册 Pictures/DeepRead"
+                    if (share) shareImageUri(context, uri)
+                } else {
+                    statusMessage = "保存失败（存储不可用）"
+                }
+            } catch (e: Exception) {
+                statusMessage = "截取失败（内容可能过长）：${e.message}"
+            } finally {
+                isBusy = false
+            }
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "关闭")
+                    }
+                    Text("长截屏", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.weight(1f))
+                    ScreenshotScope.values().forEach { mode ->
+                        FilterChip(
+                            selected = scopeMode == mode,
+                            onClick = { scopeMode = mode },
+                            label = { Text(mode.label) }
+                        )
+                    }
+                    Button(onClick = { captureAndConsume(false) }, enabled = !isBusy) {
+                        Text(if (isBusy) "生成中…" else "保存")
+                    }
+                    IconButton(onClick = { captureAndConsume(true) }) {
+                        Icon(Icons.Default.Share, contentDescription = "分享")
+                    }
+                }
+
+                if (statusMessage != null) {
+                    Text(
+                        text = statusMessage!!,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .background(background)
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                ) {
+                    Box(modifier = Modifier.graphicsLayer(graphicsLayer)) {
+                        Column(modifier = Modifier.background(background)) {
+                            for (i in rangeStart until rangeEnd) {
+                                when (val item = allItems[i]) {
+                                    is ChapterContentItem.ChapterHeader -> {
+                                        if (item.chapterIndex > 0) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(vertical = 24.dp),
+                                                color = MaterialTheme.colorScheme.outlineVariant
+                                            )
+                                        }
+                                        Text(
+                                            text = item.title,
+                                            modifier = Modifier.padding(vertical = 12.dp),
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = textColor
+                                        )
+                                    }
+                                    is ChapterContentItem.Content -> {
+                                        when (val ci = item.item) {
+                                            is ContentItem.Image -> {
+                                                val file = File(ci.path)
+                                                if (file.exists()) {
+                                                    val bmp = remember(file.path) {
+                                                        try { android.graphics.BitmapFactory.decodeFile(file.path) } catch (_: Exception) { null }
+                                                    }
+                                                    if (bmp != null) {
+                                                        val isIcon = bmp.width <= 150 && bmp.height <= 150
+                                                        Image(
+                                                            bitmap = bmp.asImageBitmap(),
+                                                            contentDescription = null,
+                                                            modifier = Modifier.then(
+                                                                if (isIcon) Modifier.size(32.dp)
+                                                                else Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(4.dp))
+                                                            ),
+                                                            contentScale = if (isIcon) ContentScale.Fit else ContentScale.FillWidth
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            is ContentItem.Table -> {
+                                                Text(
+                                                    text = ci.text,
+                                                    modifier = Modifier.padding(vertical = 8.dp),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = Color.Gray
+                                                )
+                                            }
+                                            is ContentItem.Text -> {
+                                                if (ci.text.isNotBlank()) {
+                                                    RichParagraph(
+                                                        text = ci.text,
+                                                        modifier = Modifier.padding(vertical = 6.dp),
+                                                        firstLineIndent = true,
+                                                        fontSize = displaySettings.fontSize,
+                                                        lineSpacing = displaySettings.lineSpacing,
+                                                        fontFamily = fontFamily
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(40.dp))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
