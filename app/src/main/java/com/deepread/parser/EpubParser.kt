@@ -68,9 +68,11 @@ class EpubParser(private val context: Context) {
         Log.d(TAG, "ReadingOrder: ${readingOrder.size}, TOC: ${toc.size}, Resources: ${publication.resources.size}")
 
         val spineChapters = readingOrder.mapIndexed { index, link ->
-            val content = readChapterContent(publication, link, imageDir)
+            val rawHtml = readRawHtml(publication, link)
+            // 正文用 cleanHtml 后的纯文本；标题提取需原始 HTML（含 <title>/<h1> 标签）
+            val content = rawHtml?.let { cleanHtml(it, publication, link, imageDir) } ?: ""
             val title = findTocTitle(toc, link)
-                ?: extractTitleFromContent(content)
+                ?: rawHtml?.let { extractTitleFromContent(it) }
                 ?: link.title
                 ?: "(第 ${index + 1} 节)"   // 用"节"区分于真实章号，提示用户这是衍生标题
             Chapter(bookId = bookId, index = index, title = title, content = content, readiumHref = link.href.toString())
@@ -127,11 +129,10 @@ class EpubParser(private val context: Context) {
         return null
     }
 
-    private suspend fun readChapterContent(publication: Publication, link: Link, imageDir: File): String {
-        val resource = publication.get(link) ?: return ""
-        val bytes = resource.read().getOrNull() ?: return ""
-        val html = String(bytes, Charsets.UTF_8)
-        return cleanHtml(html, publication, link, imageDir)
+    private suspend fun readRawHtml(publication: Publication, link: Link): String? {
+        val resource = publication.get(link) ?: return null
+        val bytes = resource.read().getOrNull() ?: return null
+        return String(bytes, Charsets.UTF_8)
     }
 
     private suspend fun cleanHtml(html: String, publication: Publication?, chapterLink: Link?, imageDir: File): String {

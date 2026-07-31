@@ -32,24 +32,38 @@ object HtmlToChapterConverter {
 
         if (elements.isEmpty()) return body.text().trim()
 
+        // 文本容器标签：若 img/br 的祖先是这些标签，说明它已由父级 walkInline 处理，顶层循环应跳过
+        val TEXT_CONTAINER_TAGS = setOf("p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "code")
+
         val sb = StringBuilder()
         for (el in elements) {
             when (el.tagName()) {
                 "img" -> {
-                    // 顶层 img（不在文本段落内）：角标内联，否则按图片处理
-                    if (isAnnotationIcon(el)) {
-                        val (label, content) = resolveAnnotation(el)
-                        sb.append("^$label|$content^")
-                    } else {
-                        val src = el.attr("src").ifEmpty { el.attr("data-src") }
-                        if (src.isNotEmpty()) {
-                            val localPath = imageResolver(src)
-                            sb.append("[图片:${localPath ?: src}]\n")
+                    // 跳过已被父级文本容器（p/h1~h6/blockquote 等）通过 walkInline 处理过的 img，
+                    // 否则内联角标/图片会被处理两次：一次在父 p 的 walkInline，一次作为独立 img 元素。
+                    // 后者会被 append 到下一个段落之前，导致"下一段开头重复出现角标"的 bug。
+                    val handledByAncestor = el.parents().any { it.tagName() in TEXT_CONTAINER_TAGS }
+                    if (!handledByAncestor) {
+                        if (isAnnotationIcon(el)) {
+                            val (label, content) = resolveAnnotation(el)
+                            sb.append("^$label|$content^")
+                        } else {
+                            val src = el.attr("src").ifEmpty { el.attr("data-src") }
+                            if (src.isNotEmpty()) {
+                                val localPath = imageResolver(src)
+                                sb.append("[图片:${localPath ?: src}]\n")
+                            }
                         }
                     }
                 }
                 "table" -> sb.append("[表格]\n${extractTableText(el)}\n")
-                "br" -> sb.append("\n")
+                "br" -> {
+                    // 同理：祖先为文本容器时，br 已由 walkInline 处理，跳过避免重复换行
+                    val handledByAncestor = el.parents().any { it.tagName() in TEXT_CONTAINER_TAGS }
+                    if (!handledByAncestor) {
+                        sb.append("\n")
+                    }
+                }
                 else -> {
                     // 文本块：遍历子节点，保留内联角标位置，避免其独占一行
                     val innerSb = StringBuilder()
