@@ -2,6 +2,8 @@ package com.deepread.parser
 
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
+import org.jsoup.nodes.Node
+import org.jsoup.nodes.TextNode
 
 /**
  * 共享的 HTML → 章节纯文本 转换器。
@@ -9,8 +11,9 @@ import org.jsoup.nodes.Element
  *
  * 映射规则（与既有 EPUB 管线保持一致）：
  * - p / h1~h6 / blockquote / pre / code → 文本段落，段间以空行(\n\n)分隔
- * - img → 经 [imageResolver] 落盘为本地路径，输出 [图片:本地路径]；
- *         角标/注解类小图标同样走图片路径，由阅读器按实际尺寸判定为 32dp 小图（独占一行）
+ * - 真实图片（figure/插画）→ 经 [imageResolver] 落盘为本地路径，输出 [图片:本地路径]，独占一行
+ * - 角标/注解类小图标（注/译）→ 输出内联标记 ^注^ / ^译^，由 RichParagraph 渲染为上标
+ *   蓝色小字、不独占一行，点击可弹注释
  * - table → [表格] + 单元格文本
  * - br → 换行
  *
@@ -19,6 +22,9 @@ import org.jsoup.nodes.Element
  */
 object HtmlToChapterConverter {
 
+    // 角标识别关键词（alt/title/class 命中其一即视为角标）
+    private val ANNOTATION_KEYWORDS = listOf("注", "译", "note", "footnote", "annotation", "annot", "ref")
+
     suspend fun cleanHtml(html: String, imageResolver: suspend (String) -> String?): String {
         val doc = Jsoup.parse(html)
         val body = doc.body() ?: return ""
@@ -26,28 +32,89 @@ object HtmlToChapterConverter {
 
         if (elements.isEmpty()) return body.text().trim()
 
-        return buildString {
-            for (el in elements) {
-                when (el.tagName()) {
-                    "img" -> {
+        val sb = StringBuilder()
+        for (el in elements) {
+            when (el.tagName()) {
+                "img" -> {
+                    // 顶层 img（不在文本段落内）：角标内联，否则按图片处理
+                    if (isAnnotationIcon(el)) {
+                        sb.append("^${resolveAnnotationLabel(el)}^")
+                    } else {
                         val src = el.attr("src").ifEmpty { el.attr("data-src") }
                         if (src.isNotEmpty()) {
                             val localPath = imageResolver(src)
-                            append("[图片:${localPath ?: src}]\n")
-                        }
-                    }
-                    "table" -> append("[表格]\n${extractTableText(el)}\n")
-                    "br" -> append("\n")
-                    else -> {
-                        val text = el.text().trim()
-                        if (text.isNotEmpty()) {
-                            append(text)
-                            append("\n\n")
+                            sb.append("[图片:${localPath ?: src}]\n")
                         }
                     }
                 }
+                "table" -> sb.append("[表格]\n${extractTableText(el)}\n")
+                "br" -> sb.append("\n")
+                else -> {
+                    // 文本块：遍历子节点，保留内联角标位置，避免其独占一行
+                    val innerSb = StringBuilder()
+                    for (child in el.childNodes()) {
+                        walkInline(child, imageResolver, innerSb)
+                    }
+                    val inner = innerSb.toString().trim()
+                    if (inner.isNotEmpty()) {
+                        sb.append(inner).append("\n\n")
+                    }
+                }
             }
-        }.trim()
+        }
+        return sb.toString().trim()
+    }
+
+    /** 递归遍历节点，文本直接追加，角标 img 输出内联标记，普通 img 输出图片占位 */
+    private suspend fun walkInline(node: Node, imageResolver: suspend (String) -> String?, sb: StringBuilder) {
+        when (node) {
+            is TextNode -> sb.append(node.text())
+            is Element -> {
+                when (node.tagName()) {
+                    "img" -> {
+                        if (isAnnotationIcon(node)) {
+                            sb.append("^${resolveAnnotationLabel(node)}^")
+                        } else {
+                            val src = node.attr("src").ifEmpty { node.attr("data-src") }
+                            if (src.isNotEmpty()) {
+                                val localPath = imageResolver(src)
+                                sb.append("[图片:${localPath ?: src}]\n")
+                            }
+                        }
+                    }
+                    "br" -> sb.append("\n")
+                    else -> for (child in node.childNodes()) {
+                        walkInline(child, imageResolver, sb)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 判断是否为角标/注解类小图标 */
+    private fun isAnnotationIcon(el: Element): Boolean {
+        val labelText = "${el.attr("alt")} ${el.attr("title")}".lowercase()
+        if (ANNOTATION_KEYWORDS.any { it in labelText }) return true
+        val cls = el.attr("class").lowercase()
+        if (cls.contains("note") || cls.contains("footnote") || cls.contains("annot") ||
+            cls.contains("icon") || cls.contains("ref")
+        ) return true
+        // 尺寸启发式：明确给定宽高且很小，视为角标
+        val w = el.attr("width").toIntOrNull()
+        val h = el.attr("height").toIntOrNull()
+        if ((w != null && w <= 60) || (h != null && h <= 60)) return true
+        return false
+    }
+
+    /** 解析角标标签（注/译等） */
+    private fun resolveAnnotationLabel(el: Element): String {
+        val raw = el.attr("alt").ifBlank { el.attr("title") }.ifBlank { el.attr("aria-label") }
+        return when {
+            "译" in raw -> "译"
+            "注" in raw -> "注"
+            raw.isNotEmpty() -> raw.take(2)
+            else -> "注"
+        }
     }
 
     fun extractTableText(table: Element): String =

@@ -83,6 +83,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -109,6 +110,9 @@ fun ReaderScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    // 角标（注/译）弹窗状态
+    var annotationState by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     // 生命周期监听：onResume 开始计时，onPause 暂停并保存时长
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
@@ -316,8 +320,30 @@ fun ReaderScreen(
                         highlightEndOffset = ttsState.highlightEndOffset,
                         chapterContent = uiState.currentChapter?.content,
                         showTtsControlBar = ttsState.isPlaying || ttsState.isPaused,
-                        isTtsPlaying = ttsState.isPlaying
+                        isTtsPlaying = ttsState.isPlaying,
+                        onAnnotationClick = { label, _ ->
+                            annotationState = label to ""
+                        }
                     )
+
+                    // 角标（注/译）弹窗
+                    annotationState?.let { (label, _) ->
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { annotationState = null },
+                            title = { Text(text = "【$label】", fontWeight = FontWeight.Bold) },
+                            text = {
+                                Text(
+                                    text = "这是「$label」注释标记所在位置。当前版本仅标记位置，注释正文需后续从 EPUB 脚注解析。",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = { annotationState = null }) {
+                                    Text("知道了")
+                                }
+                            }
+                        )
+                    }
 
                     // 显示设置面板
                     if (uiState.showDisplaySettings) {
@@ -504,6 +530,7 @@ fun ContinuousChapterContent(
     onNoteClick: ((String) -> Unit)? = null,
     onHighlightClick: ((String) -> Unit)? = null,
     onHighlightEditClick: ((Long) -> Unit)? = null,
+    onAnnotationClick: ((label: String, content: String) -> Unit)? = null,
     highlights: List<com.deepread.data.db.entity.Highlight> = emptyList(),
     scrollToParagraphIndex: Int? = null,
     highlightParagraphIndex: Int = -1,
@@ -684,6 +711,7 @@ fun ContinuousChapterContent(
                                     onNoteClick = onNoteClick,
                                     onHighlightClick = onHighlightClick,
                                     onHighlightEditClick = onHighlightEditClick,
+                                    onAnnotationClick = onAnnotationClick,
                                     highlights = highlights.filter { it.chapterIndex == item.chapterIndex && it.paragraphIndex == contentItem.paragraphIndex },
                                     highlightStart = if (isHighlighted) highlightStartOffset else -1,
                                     highlightEnd = if (isHighlighted) highlightEndOffset else -1
@@ -943,6 +971,7 @@ fun RichParagraph(
     onNoteClick: ((String) -> Unit)? = null,
     onHighlightClick: ((String) -> Unit)? = null,
     onHighlightEditClick: ((Long) -> Unit)? = null,
+    onAnnotationClick: ((label: String, content: String) -> Unit)? = null,
     highlights: List<com.deepread.data.db.entity.Highlight> = emptyList(),
     highlightStart: Int = -1,
     highlightEnd: Int = -1
@@ -959,13 +988,51 @@ fun RichParagraph(
         }
         val indentOffset = if (firstLineIndent) 2 else 0
 
+        // ---- 角标标记处理（^注^ / ^译^）----
+        // 在切词之前，先把角标标记从文本中抽取出来，替换为上标可点击文本，
+        // 并记录其在"干净文本"中的插入位置，使角标内联、不独占一行。
+        val annotationRegex = Regex("\\^([\\u4e00-\\u9fffA-Za-z0-9]+)\\^")
+        val annMatches = annotationRegex.findAll(text).toList()
+        val cleanText = text.replace(annotationRegex, "")
+        // 记录每个标记在 cleanText 中的插入位置（按左到右累积移除的字符数换算）
+        val annPositions = mutableListOf<Pair<Int, String>>()
+        var removedBefore = 0
+        for (m in annMatches) {
+            annPositions.add(Pair(m.range.first - removedBefore, m.groupValues[1]))
+            removedBefore += m.value.length
+        }
+
+        val b = this // AnnotatedString.Builder 引用，供内联 lambda 使用
+        val emitAnnotation: (String) -> Unit = { label ->
+            if (onAnnotationClick != null) {
+                b.pushStringAnnotation(tag = "ANNOTATION", annotation = label)
+            }
+            b.withStyle(
+                style = SpanStyle(
+                    fontSize = (fontSize * 0.62f).sp,
+                    color = Color(0xFF1976D2),   // 蓝色，与正文区分
+                    baselineShift = BaselineShift.Superscript,
+                    fontWeight = FontWeight.Bold
+                )
+            ) { b.append(label) }
+            if (onAnnotationClick != null) {
+                b.pop()
+            }
+        }
+
         // 切词：英文/数字单词作为一个整体；CJK（中日韩）按单字切分，
         // 否则纯中文段落没有 WORD 标注，长按选择无法启动（MOBI 中文书尤其明显）。
         val tokenRegex = Regex("[A-Za-z0-9']+|[\\u4e00-\\u9fff\\u3040-\\u30ff\\uac00-\\ud7af]")
         var lastEnd = 0
-        for (match in tokenRegex.findAll(text)) {
+        var annIdx = 0
+        for (match in tokenRegex.findAll(cleanText)) {
+            // 在 token 之前插入落在本位置之前的角标
+            while (annIdx < annPositions.size && annPositions[annIdx].first <= match.range.first) {
+                emitAnnotation(annPositions[annIdx].second)
+                annIdx++
+            }
             if (match.range.first > lastEnd) {
-                appendRichText(text.substring(lastEnd, match.range.first))
+                appendRichText(cleanText.substring(lastEnd, match.range.first))
             }
             val word = match.value
             if (onWordClick != null) {
@@ -977,8 +1044,13 @@ fun RichParagraph(
             }
             lastEnd = match.range.last + 1
         }
-        if (lastEnd < text.length) {
-            appendRichText(text.substring(lastEnd))
+        // 插入剩余的角标
+        while (annIdx < annPositions.size) {
+            emitAnnotation(annPositions[annIdx].second)
+            annIdx++
+        }
+        if (lastEnd < cleanText.length) {
+            appendRichText(cleanText.substring(lastEnd))
         }
 
         // TTS 高亮：对高亮范围添加背景色
@@ -1040,6 +1112,16 @@ fun RichParagraph(
                                 )
                             )
                             val tapOffset = lr.getOffsetForPosition(offset)
+                            // 检测点击角标（优先级高于划线）
+                            if (onAnnotationClick != null) {
+                                val annAnn = annotatedString.getStringAnnotations(
+                                    tag = "ANNOTATION", start = tapOffset, end = tapOffset
+                                ).firstOrNull()
+                                if (annAnn != null) {
+                                    onAnnotationClick(annAnn.item, "")
+                                    return@detectTapGestures
+                                }
+                            }
                             // 检测点击划线
                             if (onHighlightEditClick != null && highlights.isNotEmpty()) {
                                 val highlightAnn = annotatedString.getStringAnnotations(
