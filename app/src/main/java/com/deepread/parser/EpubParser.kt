@@ -67,6 +67,13 @@ class EpubParser(private val context: Context) {
 
         Log.d(TAG, "ReadingOrder: ${readingOrder.size}, TOC: ${toc.size}, Resources: ${publication.resources.size}")
 
+        // 从 EPUB 目录树（NCX navPoint / NAV ol 嵌套）构建「文件基 href -> 层级深度」映射，
+        // 使目录抽屉能像 MOBI 一样按 level 缩进。
+        val levelMap = buildTocLevelMap(toc)
+        // 归一化：让最浅的匹配层级归 0（兼容「目录根节点包一层」导致整本书层级被压深的情况）
+        val minMatched = readingOrder.map { levelMap[it.href.toString().substringBefore("#")] }
+            .filterNotNull().minOrNull() ?: 0
+
         val spineChapters = readingOrder.mapIndexed { index, link ->
             val rawHtml = readRawHtml(publication, link)
             // 正文用 cleanHtml 后的纯文本；标题提取需原始 HTML（含 <title>/<h1> 标签）
@@ -75,11 +82,52 @@ class EpubParser(private val context: Context) {
                 ?: rawHtml?.let { extractTitleFromContent(it) }
                 ?: link.title
                 ?: "(第 ${index + 1} 节)"   // 用"节"区分于真实章号，提示用户这是衍生标题
-            Chapter(bookId = bookId, index = index, title = title, content = content, readiumHref = link.href.toString())
+            // 层级：TOC 中整文件条目优先；无 TOC 匹配的续篇文件 level 归 0
+            val rawLevel = levelMap[link.href.toString().substringBefore("#")] ?: 0
+            val level = maxOf(0, rawLevel - minMatched)
+            Chapter(
+                bookId = bookId,
+                index = index,
+                title = title,
+                content = content,
+                readiumHref = link.href.toString(),
+                level = level
+            )
         }
 
         val merged = mergeImageTitlePages(spineChapters, bookId)
         return filterFrontmatter(merged)
+    }
+
+    /**
+     * 从 EPUB 目录树（NCX navPoint / NAV ol 嵌套；Readium 统一为 Link.children）构建
+     * 「文件基 href -> 层级深度」映射。
+     *
+     * 规则：
+     * - DFS 遍历，根级 navPoint 深度 0，逐层 +1。
+     * - 同一基 href 若既有整文件条目（无 #fragment）又有碎片条目，整文件条目优先，
+     *   避免 EPUB 把子节碎片链接算进文件层级导致整本书被压深。
+     * - 与 MOBI 的 level 语义一致：主章节 level=0，子章节 level=1+，目录按 level*12.dp 缩进。
+     */
+    private fun buildTocLevelMap(toc: List<Link>): Map<String, Int> {
+        val map = mutableMapOf<String, Int>()
+        fun walk(links: List<Link>, depth: Int) {
+            for (link in links) {
+                val href = link.href?.toString() ?: ""
+                if (href.isNotEmpty()) {
+                    val base = href.substringBefore("#")
+                    val hasFragment = href.contains("#")
+                    if (hasFragment) {
+                        if (!map.containsKey(base)) map[base] = depth
+                    } else {
+                        map[base] = depth // 整文件条目优先覆盖
+                    }
+                }
+                walk(link.children, depth + 1)
+            }
+        }
+        walk(toc, 0)
+        return map
     }
 
     private fun findTocTitle(toc: List<Link>, spineLink: Link): String? {
@@ -251,7 +299,8 @@ class EpubParser(private val context: Context) {
                     index = merged.size,
                     title = cur.title,
                     content = cur.content + "\n\n" + next.content,
-                    readiumHref = cur.readiumHref
+                    readiumHref = cur.readiumHref,
+                    level = next.level
                 ))
                 i += 2
             } else {
