@@ -21,5 +21,6 @@ data class Chapter(
     val index: Int,
     val title: String? = null,
     val content: String,
+    val level: Int = 0,
     val readiumHref: String? = null
 )

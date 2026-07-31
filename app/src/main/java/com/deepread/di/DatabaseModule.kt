@@ -15,8 +15,17 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
+
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        // 章节层级：用于目录缩进（MOBI/KF8 的 NCX 导航层级、EPUB 的 h 标签层级）
+        db.execSQL("ALTER TABLE chapters ADD COLUMN level INTEGER NOT NULL DEFAULT 0")
+    }
+}
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -29,7 +38,8 @@ object DatabaseModule {
             context,
             DeepReadDatabase::class.java,
             "deepread.db"
-        ).fallbackToDestructiveMigration().build()
+        ).addMigrations(MIGRATION_2_3)
+         .fallbackToDestructiveMigration().build()
     }
 
     @Provides fun provideBookDao(db: DeepReadDatabase): BookDao = db.bookDao()

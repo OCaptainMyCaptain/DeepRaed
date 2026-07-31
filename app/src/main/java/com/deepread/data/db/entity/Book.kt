@@ -3,7 +3,7 @@ package com.deepread.data.db.entity
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
-enum class BookFormat { TXT, EPUB }
+enum class BookFormat { TXT, EPUB, MOBI }
 
 @Entity(tableName = "books")
 data class Book(

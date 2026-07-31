@@ -148,6 +148,7 @@ class ReaderViewModel @Inject constructor(
 
             bookRepository.updateBook(book.copy(lastReadTime = System.currentTimeMillis()))
             loadHighlights()
+            loadNotes()  // 预加载笔记，保证点击划线编辑时能命中已关联笔记
         }
     }
 
@@ -268,8 +269,10 @@ class ReaderViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(showBookmarkList = false)
     }
 
+    private var bookmarksJob: kotlinx.coroutines.Job? = null
     private fun loadBookmarks() {
-        viewModelScope.launch {
+        bookmarksJob?.cancel()
+        bookmarksJob = viewModelScope.launch {
             bookmarkDao.getBookmarksByBookId(bookId).collect { bookmarks ->
                 _uiState.value = _uiState.value.copy(bookmarks = bookmarks)
             }
@@ -496,8 +499,10 @@ class ReaderViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(showNoteList = false)
     }
 
+    private var notesJob: kotlinx.coroutines.Job? = null
     private fun loadNotes() {
-        viewModelScope.launch {
+        notesJob?.cancel()
+        notesJob = viewModelScope.launch {
             noteDao.getNotesByBookId(bookId).collect { notes ->
                 _uiState.value = _uiState.value.copy(notes = notes)
             }
@@ -546,17 +551,19 @@ class ReaderViewModel @Inject constructor(
     fun addHighlight(selectedText: String, color: String = "red") {
         val state = _uiState.value
         val chapterContent = state.currentChapter?.content ?: return
+        // 空白归一化后再匹配：MOBI 经 cleanHtml 后换行/空格与选中文本可能不一致
+        val normSel = selectedText.replace(Regex("\\s+"), " ").trim()
+        if (normSel.isEmpty()) return
         val paragraphs = chapterContent.split(Regex("\n{2,}")).filter { it.isNotBlank() }
-
-        // 找到包含选中文本的段落
-        val paragraphIndex = paragraphs.indexOfFirst { it.contains(selectedText) }
+        val paragraphIndex = paragraphs.indexOfFirst { it.replace(Regex("\\s+"), " ").contains(normSel) }
         if (paragraphIndex < 0) {
             android.util.Log.w("ReaderVM", "addHighlight: text not found in any paragraph: '${selectedText.take(30)}'")
             return
         }
 
         val paragraph = paragraphs[paragraphIndex]
-        val startOffset = paragraph.indexOf(selectedText)
+        val startOffset = paragraph.indexOf(selectedText).takeIf { it >= 0 }
+            ?: paragraph.replace(Regex("\\s+"), " ").indexOf(normSel)
         if (startOffset < 0) return
 
         android.util.Log.d("ReaderVM", "addHighlight: text='$selectedText', para=$paragraphIndex, start=$startOffset, end=${startOffset + selectedText.length}")
@@ -579,14 +586,15 @@ class ReaderViewModel @Inject constructor(
     fun addHighlightForNote(selectedText: String, noteId: Long) {
         val state = _uiState.value
         val chapterContent = state.currentChapter?.content ?: return
+        val normSel = selectedText.replace(Regex("\\s+"), " ").trim()
+        if (normSel.isEmpty()) return
         val paragraphs = chapterContent.split(Regex("\n{2,}")).filter { it.isNotBlank() }
-
-        // 找到包含选中文本的段落
-        val paragraphIndex = paragraphs.indexOfFirst { it.contains(selectedText) }
+        val paragraphIndex = paragraphs.indexOfFirst { it.replace(Regex("\\s+"), " ").contains(normSel) }
         if (paragraphIndex < 0) return
 
         val paragraph = paragraphs[paragraphIndex]
-        val startOffset = paragraph.indexOf(selectedText)
+        val startOffset = paragraph.indexOf(selectedText).takeIf { it >= 0 }
+            ?: paragraph.replace(Regex("\\s+"), " ").indexOf(normSel)
         if (startOffset < 0) return
 
         viewModelScope.launch {
@@ -639,8 +647,10 @@ class ReaderViewModel @Inject constructor(
         saveProgress(highlight.chapterIndex, highlight.paragraphIndex, 0)
     }
 
+    private var highlightsJob: kotlinx.coroutines.Job? = null
     fun loadHighlights() {
-        viewModelScope.launch {
+        highlightsJob?.cancel()
+        highlightsJob = viewModelScope.launch {
             highlightDao.getHighlightsByBookId(bookId).collect { highlights ->
                 _uiState.value = _uiState.value.copy(highlights = highlights)
             }

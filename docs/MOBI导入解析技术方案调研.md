@@ -126,7 +126,17 @@ MOBI 本质 = **PalmDB(PDB) 容器** + **PalmDOC 压缩** + **MOBI 头/EXTH 元�
 ```
 优点：无中间文件、可控、可持续更新 libmobi。参考 episteme 的 JNI 写法，技术栈完全契合。
 
-> **建议**：先走路线 A 验证产品闭环，再把核心换成路线 B 的 JNI 直连（保留 A 作为兜底转换）。
+> **决策（2026-07-30）**：采用 **路线 B（libmobi + NDK/JNI）** 直接实现，不再走路线 A。
+> 理由：路线 A 依赖外部 AAR 二进制（体积大、GPLv3 许可证传染风险），而本项目的目标环境可正常配置 NDK，
+> 路线 B 覆盖最广（MOBI7 / KF8 / 图片 / 封面 / Huffman）、体积可控、LGPL-3.0 动态链接可合规。
+
+### 实施状态
+- `app/src/main/cpp/CMakeLists.txt`：FetchContent 引入 libmobi `v0.12`，编译为动态库 `libmobi.so` + JNI 胶水 `libmobi_jni.so`。
+- `app/src/main/cpp/mobi_jni.c`：JNI 封装——打开/解析/提取元数据（标题、作者）与图片资源，返回 `Object[4]`。
+- `app/src/main/java/com/deepread/parser/MobiNative.kt` + `MobiParser.kt`：Kotlin 门面，复用 `HtmlToChapterConverter` 与现有 `Chapter` 模型，对 `BookRepository` 接口无变更。
+- `app/build.gradle.kts`：已加 `ndkVersion` / `abiFilters` / `externalNativeBuild.cmake`。
+- **LGPL-3.0 合规**：libmobi 以动态库形式链接，用户可替换 `libmobi.so`；遵守 LGPL 义务（保留版权声明、提供源码/构建脚本）。
+- **待验证（用户真机/IDEA）**：本沙箱无 NDK 且无网络拉取 libmobi，未做编译验证；需在本地 Sync 一次以触发 libmobi 下载与 NDK 构建。已知待真机确认点：图片 `<img recindex="N">` → 本地路径 的映射（若 libmobi 输出改用 `src="imageN.jpg"` 形式，需微调 `MobiParser.rewriteImageRefs`）。
 
 ---
 

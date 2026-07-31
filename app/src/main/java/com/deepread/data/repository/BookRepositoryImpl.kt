@@ -9,6 +9,7 @@ import com.deepread.data.db.entity.BookFormat
 import com.deepread.data.db.entity.Chapter
 import com.deepread.domain.repository.BookRepository
 import com.deepread.parser.EpubParser
+import com.deepread.parser.MobiParser
 import com.deepread.parser.TxtParser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -18,13 +19,22 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** 各解析器统一返回的结构：章节 + 元信息（作者/封面可能为 null） */
+private data class ParsedBook(
+    val chapters: List<Chapter>,
+    val title: String,
+    val author: String?,
+    val coverPath: String?
+)
+
 @Singleton
 class BookRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val bookDao: BookDao,
     private val chapterDao: ChapterDao,
     private val txtParser: TxtParser,
-    private val epubParser: EpubParser
+    private val epubParser: EpubParser,
+    private val mobiParser: MobiParser
 ) : BookRepository {
 
     override fun getAllBooks(): Flow<List<Book>> = bookDao.getAllBooks()
@@ -46,6 +56,10 @@ class BookRepositoryImpl @Inject constructor(
             val format = when {
                 fileName.endsWith(".epub", true) -> BookFormat.EPUB
                 fileName.endsWith(".txt", true) -> BookFormat.TXT
+                fileName.endsWith(".mobi", true) ||
+                fileName.endsWith(".azw", true) ||
+                fileName.endsWith(".azw3", true) ||
+                fileName.endsWith(".prc", true) -> BookFormat.MOBI
                 else -> return@withContext Result.failure(Exception("不支持的文件格式"))
             }
 
@@ -59,27 +73,48 @@ class BookRepositoryImpl @Inject constructor(
 
             // 插入书籍记录
             val book = Book(
-                title = fileName.removeSuffix(".txt").removeSuffix(".epub"),
+                title = stripExtension(fileName),
                 filePath = destFile.absolutePath,
                 format = format,
                 importTime = System.currentTimeMillis()
             )
             val insertedId = bookDao.insert(book)
 
-            // 解析章节
-            val chapters = when (format) {
+            // 解析章节与元信息
+            val parsed = when (format) {
                 BookFormat.TXT -> {
-                    txtParser.parse(context, uri, insertedId).chapters
+                    val r = txtParser.parse(context, uri, insertedId)
+                    ParsedBook(r.chapters, r.title, null, null)
                 }
                 BookFormat.EPUB -> {
-                    epubParser.parse(uri, insertedId).chapters
+                    val r = epubParser.parse(uri, insertedId)
+                    ParsedBook(r.chapters, r.title, r.author, r.coverPath)
+                }
+                BookFormat.MOBI -> {
+                    val r = mobiParser.parse(context, uri, insertedId)
+                    ParsedBook(r.chapters, r.title, r.author, r.coverPath)
                 }
             }
+
+            val chapters = parsed.chapters
+            val metaTitle = parsed.title
+            val metaAuthor = parsed.author
+            val metaCover = parsed.coverPath
 
             // 保存章节
             chapterDao.insertAll(chapters)
 
-            // 更新书籍标题（如果解析到了更好的标题）
+            // 回写解析得到的元信息（标题/作者/封面），修复此前 EPUB/TXT 元数据不落库的问题
+            val insertedBook = bookDao.getBookById(insertedId)
+            if (insertedBook != null) {
+                val updated = insertedBook.copy(
+                    title = if (metaTitle.isNotBlank()) metaTitle else insertedBook.title,
+                    author = metaAuthor ?: insertedBook.author,
+                    coverPath = metaCover ?: insertedBook.coverPath
+                )
+                bookDao.update(updated)
+            }
+
             val finalBook = bookDao.getBookById(insertedId)
             if (finalBook != null) {
                 Result.success(finalBook)
@@ -137,5 +172,18 @@ class BookRepositoryImpl @Inject constructor(
                 input.copyTo(output)
             }
         }
+    }
+
+    private fun stripExtension(name: String): String {
+        val exts = listOf(".txt", ".epub", ".mobi", ".azw3", ".azw", ".prc")
+        var base = name
+        for (e in exts) {
+            if (base.length > e.length &&
+                base.substring(base.length - e.length).equals(e, ignoreCase = true)
+            ) {
+                base = base.substring(0, base.length - e.length)
+            }
+        }
+        return base
     }
 }

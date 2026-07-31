@@ -639,14 +639,21 @@ fun ContinuousChapterContent(
                                     try { android.graphics.BitmapFactory.decodeFile(file.path) } catch (_: Exception) { null }
                                 }
                                 if (bitmap != null) {
+                                    val isIcon = bitmap.width <= 150 && bitmap.height <= 150
                                     Image(
                                         bitmap = bitmap.asImageBitmap(),
                                         contentDescription = null,
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 20.dp, vertical = 8.dp)
-                                            .clip(RoundedCornerShape(4.dp)),
-                                        contentScale = ContentScale.FillWidth
+                                            .then(
+                                                if (isIcon)
+                                                    Modifier.size(32.dp)
+                                                else
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 20.dp, vertical = 8.dp)
+                                                        .clip(RoundedCornerShape(4.dp))
+                                            ),
+                                        contentScale = if (isIcon) ContentScale.Fit else ContentScale.FillWidth
                                     )
                                 }
                             }
@@ -777,14 +784,21 @@ fun ChapterContent(
                             } catch (_: Exception) { null }
                         }
                         if (bitmap != null) {
+                            val isIcon = bitmap.width <= 150 && bitmap.height <= 150
                             Image(
                                 bitmap = bitmap.asImageBitmap(),
                                 contentDescription = null,
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp)
-                                    .clip(RoundedCornerShape(4.dp)),
-                                contentScale = ContentScale.FillWidth
+                                    .then(
+                                        if (isIcon)
+                                            Modifier.size(32.dp)
+                                        else
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 8.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                    ),
+                                contentScale = if (isIcon) ContentScale.Fit else ContentScale.FillWidth
                             )
                         } else {
                             Log.e("ReaderScreen", "Bitmap decode failed: ${file.path}")
@@ -944,7 +958,10 @@ fun RichParagraph(
             append("\u3000\u3000")
         }
         val indentOffset = if (firstLineIndent) 2 else 0
-        val tokenRegex = Regex("[a-zA-Z']+")
+
+        // 切词：英文/数字单词作为一个整体；CJK（中日韩）按单字切分，
+        // 否则纯中文段落没有 WORD 标注，长按选择无法启动（MOBI 中文书尤其明显）。
+        val tokenRegex = Regex("[A-Za-z0-9']+|[\\u4e00-\\u9fff\\u3040-\\u30ff\\uac00-\\ud7af]")
         var lastEnd = 0
         for (match in tokenRegex.findAll(text)) {
             if (match.range.first > lastEnd) {
@@ -1014,17 +1031,17 @@ fun RichParagraph(
                 .pointerInput(annotatedString, highlights) {
                     detectTapGestures(
                         onTap = { offset ->
+                            val lr = textMeasurer.measure(
+                                text = annotatedString,
+                                style = textStyle,
+                                constraints = androidx.compose.ui.unit.Constraints.fixed(
+                                    width = this@pointerInput.size.width,
+                                    height = this@pointerInput.size.height
+                                )
+                            )
+                            val tapOffset = lr.getOffsetForPosition(offset)
                             // 检测点击划线
                             if (onHighlightEditClick != null && highlights.isNotEmpty()) {
-                                val lr = textMeasurer.measure(
-                                    text = annotatedString,
-                                    style = textStyle,
-                                    constraints = androidx.compose.ui.unit.Constraints.fixed(
-                                        width = this@pointerInput.size.width,
-                                        height = this@pointerInput.size.height
-                                    )
-                                )
-                                val tapOffset = lr.getOffsetForPosition(offset)
                                 val highlightAnn = annotatedString.getStringAnnotations(
                                     tag = "HIGHLIGHT", start = tapOffset, end = tapOffset
                                 ).firstOrNull()
@@ -1056,6 +1073,14 @@ fun RichParagraph(
                                     start = wordAnn.start,
                                     end = wordAnn.end,
                                     selectedText = wordAnn.item
+                                )
+                            } else if (wordOffset in 0 until annotatedString.length) {
+                                // 兜底：无任何词标注时，选中落点处的单字，保证工具条可用
+                                val end = (wordOffset + 1).coerceAtMost(annotatedString.length)
+                                selectionState.value = TextSelection(
+                                    start = wordOffset,
+                                    end = end,
+                                    selectedText = annotatedString.substring(wordOffset, end)
                                 )
                             }
                         }
@@ -1351,9 +1376,14 @@ fun ChapterDrawer(
                         .clickable { onChapterClick(index) }
                         .background(
                             if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                            else Color.Transparent
-                        )
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        else Color.Transparent
+                    )
+                    .padding(
+                        start = (16 + chapter.level * 12).dp,
+                        top = 12.dp,
+                        end = 16.dp,
+                        bottom = 12.dp
+                    ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(

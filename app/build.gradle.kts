@@ -10,6 +10,8 @@ plugins {
 android {
     namespace = "com.deepread"
     compileSdk = 34
+    // 改为你本地已安装的 NDK 版本（Android Studio → SDK Manager → SDK Tools → NDK）
+    ndkVersion = "25.2.9519653"
 
     defaultConfig {
         applicationId = "com.deepread"
@@ -17,6 +19,10 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
+        ndk {
+            // 仅保留常用 ABI；如需模拟器 x86 可加 "x86"
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
 
     buildTypes {
@@ -41,6 +47,12 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
     }
 }
 

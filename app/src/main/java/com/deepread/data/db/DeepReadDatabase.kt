@@ -30,7 +30,7 @@ import com.deepread.data.db.entity.TranslationCache
         TranslationCache::class,
         ReadingDuration::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class DeepReadDatabase : RoomDatabase() {

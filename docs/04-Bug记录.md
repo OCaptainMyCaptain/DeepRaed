@@ -36,7 +36,9 @@
 | 6 | 阅读器 | 目录跳转 | 打开书籍，点击右上角打开目录，点击章节，跳转的不是章节首行，而是当前章节百分比（猜测） | P1 | ✅ 已关闭 |  |
 | 7 | 阅读器 | 滑动到下一章 | 打开书籍，滑动文章，当到达本章开头，无法滑动到下一章，当滑动到本章结尾，可以跳转到下一章，但不是开头，而是中间 | P1 | ✅ 已关闭 |                                               |
 | 8 | 阅读器 | 章节跳转到中间位置 | 点击章节列表第7章，跳转到章节中间而非开头，与跳转前位置相关 | P1 | ✅ 已关闭 | f5476b0 引入的竞态：_scrollToItem残留+TTS Effect在非播放时触发。修复：stopTts重置_scrollToItem + TTS Effect增加isPlaying条件 |
-|  |  |              |                                                              |  |  |  |
+| 9 | 阅读器 | 章节列表无层级 | 打开 MOBI 书籍，目录里章节与章节内的小标题（如 h2/h3 子章节）全部平铺，没有缩进/层级区分 | P2 | 🟡 已修复待验证 | KF8/旧式TOC 走 NCX 导航层级（Chapter.level 字段 + 目录按 level 缩进）；无 NCX 的老 MOBI 按 h1~h6 带层级切章，pagebreak 回退合并过碎片段并生成"第N章·首行"标题 |
+| 10 | 阅读器 | 章节顺序错乱 | 打开 MOBI 书籍，目录章节顺序与正文实际顺序不一致（错乱） | P1 | 🟡 已修复待验证 | 切章严格按文档/NCX 字节顺序，顺序即正文顺序；碎片合并 + 标题提示改善可读性（样本书为 KF7 无 NCX/标题，层级仍受限，属已知限制） |
+| 11 | 阅读器 (EPUB) | 角标图片渲染过大/独占一行 | 打开中文 EPUB 书籍，正文中的「注」「译」等角标（本是小图标 img）先被 fillMaxWidth 拉伸成大图，修复后仍独占一行打断段落流 | P1 | 🟡 已修复待验证 | 修复分两步：(1) ReaderScreen isIcon 分支解决"过大"；(2) HtmlToChapterConverter.cleanHtml 将角标图转为内联标记 ^注^ → RichParagraph.buildAnnotatedString 识别并渲染为**上标蓝色粗体小字**（fontSize×0.6 + BaselineShift.Superscript），点击弹出 AlertDialog。需删除旧书重新导入生效。改动文件：HtmlToChapterConverter.kt、ReaderScreen.kt |
 
 ---
 
@@ -61,7 +63,7 @@
 | 15 |  | AI分析没有缓存 | 翻译卡片，点击AI分析，退出，重新点击相同词句，会重新调用模型（大模型翻译时缓存的，但是AI分析没有） | P1 | ✅ 已关闭 | TranslationCache新增getCachedAnalysis/saveAnalysis；analyzeGrammar接入缓存，key=analysis::<engine> |
 | 16 |  | AI分析太慢 | 翻译卡片，点击AI分析，要很长时间才显示结果，考虑流式输出 | P3 | ⚪ 暂不处理 | 流式需重构callApi返回类型+UI增量渲染，风险较高且与当前稳定流程冲突，暂缓 |
 | 17 |  | AI分析优化 | 1.针对单独单词，不进行AI分析，省点token | P2 | ✅ 已关闭 | analyzeGrammar对单词（isWord）直接跳过，不调用模型 |
-|  |  |  |  |  |  |  |
+| 18 |  | 大模型key可以看见 | 配置页配置大模型信息后，重新点击，key是明文 | P1 | 🔴 待修复 |  |
 
 ---
 
@@ -107,6 +109,7 @@
 | 7 | | 笔记图标与字号图标相同 | 顶部工具栏笔记图标和底部工具栏显示设置图标都是TextFields，无法区分 | P3 | ✅ 已关闭 | 笔记图标改为Edit（铅笔），显示设置保持TextFields |
 | 8 | | 短单词划线不显示 | 对于字母数量小于4的单词，增加划线或笔记，能正常添加，但是不显示划线 | P2 | ⚪ 暂不处理 | 段落索引计算与parseContentItems不一致，修复后会引入位置偏移问题,划线后，下划线显示位置与实际选择位置有偏差 |
 | 9 | | 列表按文章顺序排序 | 书签、笔记列表、划线按时间排序，应按文章顺序排序 | P3 | ⚪ 暂不处理 | 需修改DAO查询按chapterIndex+paragraphIndex排序 |
+| 10 | 笔记 (MOBI/EPUB) | 笔记/划线选择或编辑异常 | MOBI：长按选择文本后无法记录笔记或划线；EPUB：阅读界面点击已记录的划线偶现无法修改，重开书籍后恢复 | P1 | ✅ 已关闭 | EPUB已修：根因=loadBook()只预加载highlights未预加载notes，点击绿色划线(noteId!=null)时uiState.notes.find为null→editNote不执行；修复=loadBook()增加loadNotes()。MOBI真正根因=**选择机制对中文(CJK)无法启动**：RichParagraph 切词正则 `[a-zA-Z']+` 只为英文单词打 WORD 标注，纯中文段落无任何标注→长按 onLongPress 找不到 wordAnn→选区起不来（EPUB 因含拉丁字符而恰好可用）。修复=切词正则扩展到覆盖 CJK 单字(`[\\u4e00-\\u9fff\\u3040-\\u30ff\\uac00-\\ud7af]`)，并加长按兜底(无标注时选中落点单字)。改动文件 ReaderScreen.kt。2026-07-31 真机验证通过 |
 
 ---
 

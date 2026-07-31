@@ -7,8 +7,6 @@ import android.util.Log
 import com.deepread.data.db.entity.Chapter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.jsoup.Jsoup
-import org.jsoup.nodes.Element
 import org.readium.r2.shared.publication.Href
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Publication
@@ -95,46 +93,8 @@ class EpubParser(private val context: Context) {
     }
 
     private suspend fun cleanHtml(html: String, publication: Publication?, chapterLink: Link?, imageDir: File): String {
-        val doc = Jsoup.parse(html)
-        val body = doc.body() ?: return ""
-        val elements = body.select("p, h1, h2, h3, h4, h5, h6, blockquote, img, table, pre, code, br")
-
-        if (elements.isEmpty()) return body.text().trim()
-
-        return buildString {
-            for (el in elements) {
-                when (el.tagName()) {
-                    "img" -> {
-                        val src = el.attr("src").ifEmpty { el.attr("data-src") }
-                        if (src.isNotEmpty()) {
-                            val localPath = resolveAndSaveImage(src, publication, chapterLink, imageDir)
-                            if (localPath != null) {
-                                append("[图片:$localPath]\n")
-                            } else {
-                                Log.w(TAG, "Image not found: $src")
-                                append("[图片:$src]\n")
-                            }
-                        }
-                    }
-                    "table" -> {
-                        append("[表格]\n${extractTableText(el)}\n")
-                    }
-                    "br" -> append("\n")
-                    else -> {
-                        val text = el.text().trim()
-                        if (text.isNotEmpty()) {
-                            append(text)
-                            append("\n\n")
-                        }
-                    }
-                }
-            }
-        }.trim()
-    }
-
-    private fun extractTableText(table: Element): String {
-        return table.select("tr").joinToString("\n") { row ->
-            row.select("td, th").joinToString(" | ") { it.text().trim() }
+        return HtmlToChapterConverter.cleanHtml(html) { src ->
+            resolveAndSaveImage(src, publication, chapterLink, imageDir)
         }
     }
 

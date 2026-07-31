@@ -123,7 +123,10 @@ fun BookshelfScreen(
                     filePicker.launch(arrayOf(
                         "application/epub+zip",
                         "application/epub",
-                        "text/plain"
+                        "text/plain",
+                        "application/x-mobipocket-ebook",
+                        "application/vnd.amazon.mobi8-ebook",
+                        "application/octet-stream"
                     ))
                 }
             ) {
