@@ -36,9 +36,10 @@
 | 6 | 阅读器 | 目录跳转 | 打开书籍，点击右上角打开目录，点击章节，跳转的不是章节首行，而是当前章节百分比（猜测） | P1 | ✅ 已关闭 |  |
 | 7 | 阅读器 | 滑动到下一章 | 打开书籍，滑动文章，当到达本章开头，无法滑动到下一章，当滑动到本章结尾，可以跳转到下一章，但不是开头，而是中间 | P1 | ✅ 已关闭 |                                               |
 | 8 | 阅读器 | 章节跳转到中间位置 | 点击章节列表第7章，跳转到章节中间而非开头，与跳转前位置相关 | P1 | ✅ 已关闭 | f5476b0 引入的竞态：_scrollToItem残留+TTS Effect在非播放时触发。修复：stopTts重置_scrollToItem + TTS Effect增加isPlaying条件 |
-| 9 | 阅读器 | 章节列表无层级 | 打开 MOBI 书籍，目录里章节与章节内的小标题（如 h2/h3 子章节）全部平铺，没有缩进/层级区分 | P2 | 🟡 已修复待验证 | KF8/旧式TOC 走 NCX 导航层级（Chapter.level 字段 + 目录按 level 缩进）；无 NCX 的老 MOBI 按 h1~h6 带层级切章，pagebreak 回退合并过碎片段并生成"第N章·首行"标题 |
-| 10 | 阅读器 | 章节顺序错乱 | 打开 MOBI 书籍，目录章节顺序与正文实际顺序不一致（错乱） | P1 | 🟡 已修复待验证 | 切章严格按文档/NCX 字节顺序，顺序即正文顺序；碎片合并 + 标题提示改善可读性（样本书为 KF7 无 NCX/标题，层级仍受限，属已知限制） |
-| 11 | 阅读器 (EPUB) | 角标图片渲染过大/独占一行 | 打开中文 EPUB 书籍，正文中的「注」「译」等角标（本是小图标 img）先被 fillMaxWidth 拉伸成大图，修复后仍独占一行打断段落流 | P1 | 🟡 已修复待验证 | 修复分两步：(1) ReaderScreen isIcon 分支解决"过大"；(2) HtmlToChapterConverter.cleanHtml 将角标图转为内联标记 ^注^ → RichParagraph.buildAnnotatedString 识别并渲染为**上标蓝色粗体小字**（fontSize×0.6 + BaselineShift.Superscript），点击弹出 AlertDialog。需删除旧书重新导入生效。改动文件：HtmlToChapterConverter.kt、ReaderScreen.kt |
+| 9 | 阅读器 | 章节列表无层级 | 打开 MOBI 书籍，目录里章节与章节内的小标题（如 h2/h3 子章节）全部平铺，没有缩进/层级区分 | P2 | ✅ 已关闭 | KF8/旧式TOC 走 NCX 导航层级（Chapter.level 字段 + 目录按 level 缩进）；无 NCX 的老 MOBI 按 h1~h6 带层级切章，pagebreak 回退合并过碎片段并生成"第N章·首行"标题 |
+| 10 | 阅读器 | 章节顺序错乱 | 打开 MOBI 书籍，目录章节顺序与正文实际顺序不一致（错乱） | P1 | ✅ 已关闭 | 切章严格按文档/NCX 字节顺序，顺序即正文顺序；碎片合并 + 标题提示改善可读性（样本书为 KF7 无 NCX/标题，层级仍受限，属已知限制） |
+| 11 | 阅读器 (EPUB) | 角标图片渲染过大/独占一行 + 弹窗无注释内容 + 下一段开头重复出现 | 打开中文 EPUB，角标先被拉伸成大图/独占一行；内联修复后弹窗无内容；一个段落有译注时，下一段开头重复出现同样数量的角标标识 | P1 | ✅ 已关闭 | 内联方案：cleanHtml 转 ^注\|content^ 内联标记 → RichParagraph 渲染上标蓝色小字 + ANNOTATION 标注 → 点击弹窗显示注释内容（b37acc7+9a1798b）。**下一段重复角标 bug（fb9a9fd 修复）**：根因为 cleanHtml 的 select("p,...,img,br") 同时选中 `<p>` 容器与其内部 `<img>`/`<br>` 子元素，内联角标经父级 walkInline 处理后，又作为独立 img 元素被处理一次，append 到下一段落前 → 下一段开头重复。**修复**：顶层处理 img/br 时若其任意祖先是文本容器（p/h1~h6/blockquote/pre/code）则跳过。已知影响：① cleanHtml 导入时执行，旧书需重导；② 角标字符计入 TTS；③ 段落存储含 ^X\|Y^ 标记，导出需处理。改动文件：HtmlToChapterConverter.kt、ReaderScreen.kt |
+| 12 | 阅读器 (EPUB) | 章节切分/顺序错误（虚假章号 + 无意义回退标题） | 打开《经济巨擘：思想碰撞与传承》EPUB，目录出现"第7章""第11章"等虚假章号；无 TOC 内容文件回退显示"(第 N 节)"无意义 | P1 | ✅ 已关闭 | **虚假章号根因**：spine 含 NCX 未收录文件（chapter001_0001.xhtml 等），findTocTitle 回退 "第 ${index+1} 章" → spine[6]"第7章"、spine[10]"第11章"。**"(第 N 节)"根因**：extractTitleFromContent 收到已 clean 纯文本（无 `<title>`/`<h1>`），正则无法匹配 → 恒返回 null → 落回退。两处均修复（9a1798b + fb9a9fd）：extractTitleFromContent 三级回退（`<title>` → `<h1~h6>` → 去标签首行正文排除脚注区），且 extractChapters 改为先读原始 HTML 供标题提取；最终回退仍保留"(第 N 节)"作兜底。改动文件：EpubParser.kt |
 
 ---
 
@@ -63,7 +64,7 @@
 | 15 |  | AI分析没有缓存 | 翻译卡片，点击AI分析，退出，重新点击相同词句，会重新调用模型（大模型翻译时缓存的，但是AI分析没有） | P1 | ✅ 已关闭 | TranslationCache新增getCachedAnalysis/saveAnalysis；analyzeGrammar接入缓存，key=analysis::<engine> |
 | 16 |  | AI分析太慢 | 翻译卡片，点击AI分析，要很长时间才显示结果，考虑流式输出 | P3 | ⚪ 暂不处理 | 流式需重构callApi返回类型+UI增量渲染，风险较高且与当前稳定流程冲突，暂缓 |
 | 17 |  | AI分析优化 | 1.针对单独单词，不进行AI分析，省点token | P2 | ✅ 已关闭 | analyzeGrammar对单词（isWord）直接跳过，不调用模型 |
-| 18 |  | 大模型key可以看见 | 配置页配置大模型信息后，重新点击，key是明文 | P1 | 🔴 待修复 |  |
+| 18 |  | 大模型key可以看见 | 配置页配置大模型信息后，重新点击，key是明文 | P1 | ✅ 已关闭 | 新增 MaskedApiKeyField 复用组件：API Key 输入框默认用 PasswordVisualTransformation 显示为圆点，右侧眼睛图标可切换显隐，底层 value 仍存真实值（保存逻辑不变）；LlmEngineItem 及两处百度 Key 输入框统一替换。重新进入配置页不再明文暴露 key |
 
 ---
 

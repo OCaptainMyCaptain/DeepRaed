@@ -16,6 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -284,7 +288,7 @@ private fun BaiduTranslateConfig(viewModel: SettingsViewModel) {
     Spacer(modifier = Modifier.height(8.dp))
     OutlinedTextField(value = appId, onValueChange = { appId = it; saved = false }, label = { Text("App ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
     Spacer(modifier = Modifier.height(8.dp))
-    OutlinedTextField(value = apiKey, onValueChange = { apiKey = it; saved = false }, label = { Text("API Key") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+    MaskedApiKeyField(value = apiKey, onValueChange = { apiKey = it; saved = false }, label = "API Key", modifier = Modifier.fillMaxWidth())
     Spacer(modifier = Modifier.height(8.dp))
     Button(
         onClick = { viewModel.saveBaiduConfig(appId, apiKey); saved = true },
@@ -311,7 +315,7 @@ private fun BaiduLlmConfig(viewModel: SettingsViewModel) {
     Spacer(modifier = Modifier.height(8.dp))
     OutlinedTextField(value = appId, onValueChange = { appId = it; saved = false }, label = { Text("App ID") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
     Spacer(modifier = Modifier.height(8.dp))
-    OutlinedTextField(value = apiKey, onValueChange = { apiKey = it; saved = false }, label = { Text("API Key") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+    MaskedApiKeyField(value = apiKey, onValueChange = { apiKey = it; saved = false }, label = "API Key", modifier = Modifier.fillMaxWidth())
     Spacer(modifier = Modifier.height(8.dp))
     Button(
         onClick = { viewModel.saveBaiduLlmConfig(appId, apiKey); saved = true },
@@ -322,6 +326,32 @@ private fun BaiduLlmConfig(viewModel: SettingsViewModel) {
         Spacer(modifier = Modifier.height(4.dp))
         Text(text = "保存成功", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+@Composable
+private fun MaskedApiKeyField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier
+) {
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        modifier = modifier.fillMaxWidth(),
+        singleLine = true,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    contentDescription = if (visible) "隐藏 $label" else "显示 $label"
+                )
+            }
+        }
+    )
 }
 
 @Composable
@@ -372,12 +402,11 @@ private fun LlmEngineItem(
 
     AnimatedVisibility(visible = enabled && expanded) {
         Column(modifier = Modifier.padding(start = 48.dp, end = 8.dp, bottom = 8.dp)) {
-            OutlinedTextField(
+            MaskedApiKeyField(
                 value = apiKey,
                 onValueChange = { apiKey = it; saved = false },
-                label = { Text("API Key") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
+                label = "API Key",
+                modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(4.dp))
             OutlinedTextField(
