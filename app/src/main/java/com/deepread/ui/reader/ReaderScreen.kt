@@ -103,17 +103,18 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Dialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
-import androidx.compose.ui.ExperimentalComposeUiApi
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.captureToImage
-import androidx.compose.ui.graphics.graphicsLayer
+import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.rememberGraphicsLayer
 import com.deepread.data.DisplaySettings
 import com.deepread.tts.TtsState
 import com.deepread.ui.translation.TranslationCard
 import com.deepread.ui.translation.TranslationViewModel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -838,7 +839,255 @@ fun shareImageUri(context: android.content.Context, uri: Uri) {
     context.startActivity(Intent.createChooser(intent, "分享长图"))
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+// ─────────────────────────────────────────────────────
+// 长截屏：经典 Android Canvas 渲染（不依赖 Compose 版本）
+// ─────────────────────────────────────────────────────
+
+/** 角标标记正则，与 RichParagraph 保持一致 */
+private val ANNOTATION_REGEX = Regex("\\^([^|]+)\\|([^\\^]*)\\^")
+
+/**
+ * 将内容项列表渲染为一张完整 Bitmap（使用 TextPaint + StaticLayout + Canvas）。
+ * - 文字：自动换行，首行缩进两格，角标转为 [注: content] 内联文本
+ * - 图片：解码文件并按宽度缩放绘制
+ * - 表格：灰色小字
+ * - 章节标题：加粗大字 + 分隔线
+ *
+ * @param context   用于资源读取（density / 字体）
+ * @param items     全部内容项列表
+ * @param rangeStart 截取起始索引（含）
+ * @param rangeEnd   截取结束索引（不含）
+ * @param displaySettings 字号/行距/字体设置
+ * @param widthPx   目标 Bitmap 宽度（通常 = 屏幕宽度 px）
+ */
+@Suppress("DEPRECATION")
+private fun renderItemsToBitmap(
+    context: android.content.Context,
+    items: List<ChapterContentItem>,
+    rangeStart: Int,
+    rangeEnd: Int,
+    displaySettings: DisplaySettings,
+    widthPx: Int
+): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val paddingPx = (20f * density).toInt()
+    val contentWidth = widthPx - 2 * paddingPx
+
+    // ── Paint 初始化 ──
+    val bodyTextSize = displaySettings.fontSize * density
+    val lineSpacingMult = displaySettings.lineSpacing
+
+    val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = bodyTextSize
+        color = AndroidColor.BLACK
+        // 字体映射
+        typeface = when (displaySettings.fontFamily) {
+            com.deepread.data.FontFamily.SERIF -> Typeface.SERIF
+            com.deepread.data.FontFamily.MONOSPACE -> Typeface.MONOSPACE
+            else -> Typeface.DEFAULT
+        }
+    }
+
+    val titlePaint = TextPaint(bodyPaint).apply {
+        textSize = bodyTextSize * 1.4f
+        isFakeBold = true
+    }
+
+    val tablePaint = TextPaint(bodyPaint).apply {
+        textSize = bodyTextSize * 0.85f
+        color = AndroidColor.GRAY
+    }
+
+    // ── 第一遍：测量总高度 ──
+    var totalHeight = paddingPx
+    val measuredHeights = mutableListOf<Int>()
+
+    for (i in rangeStart until rangeEnd) {
+        val h = measureItemHeight(items[i], contentWidth, bodyPaint, titlePaint, tablePaint, density)
+        measuredHeights.add(h)
+        totalHeight += h
+    }
+    totalHeight += paddingPx + (40 * density).toInt() // 底部留白
+
+    // ── 创建 Bitmap & Canvas ──
+    val bitmap = Bitmap.createBitmap(widthPx, totalHeight.coAtLeast(1), Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+
+    // 背景：根据主题取色（SEPIA 用米白，其他用 surface 近似）
+    val bgColor = when (displaySettings.theme) {
+        "sepia" -> AndroidColor.rgb(0xF5, 0xF0, 0xE1)  // 米白
+        else -> AndroidColor.rgb(0xFA, 0xFA, 0xFA)       // 近白
+    }
+    canvas.drawColor(bgColor)
+
+    // 文字颜色也随主题
+    val textColor = when (displaySettings.theme) {
+        "sepia" -> AndroidColor.rgb(0x5D, 0x4B, 0x32)   // 深棕
+        "dark" -> AndroidColor.rgb(0xE0, 0xE0, 0xE0)    // 浅灰
+        else -> AndroidColor.BLACK
+    }
+    bodyPaint.color = textColor
+    titlePaint.color = textColor
+
+    // ── 第二遍：逐项绘制 ──
+    var y = paddingPx.toFloat()
+    for ((idx, i) in (rangeStart until rangeEnd).withIndex()) {
+        y = drawItem(canvas, items[i], y, contentWidth, paddingPx,
+            bodyPaint, titlePaint, tablePaint, density, lineSpacingMult)
+    }
+
+    return bitmap
+}
+
+/** 测量单个内容项的像素高度。 */
+@Suppress("DEPRECATION")
+private fun measureItemHeight(
+    item: ChapterContentItem,
+    contentWidth: Int,
+    bodyPaint: TextPaint,
+    titlePaint: TextPaint,
+    tablePaint: TextPaint,
+    density: Float
+): Int = when (item) {
+    is ChapterContentItem.ChapterHeader -> {
+        // 标题可能多行
+        val layout = StaticLayout.Builder.obtain(item.title, 0, item.title.length,
+            titlePaint, contentWidth)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setLineSpacing(0f, 1.3f)
+            .build()
+        (12 * density).toInt() + layout.height + (12 * density).toInt() // padding + text + padding
+    }
+    is ChapterContentItem.Content -> when (val ci = item.item) {
+        is ContentItem.Text -> {
+            if (ci.text.isBlank()) 0
+            else {
+                val plainText = preparePlainText(ci.text)
+                val layout = StaticLayout.Builder.obtain(plainText, 0, plainText.length,
+                    bodyPaint, contentWidth)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setLineSpacing(0f, 1.8f)
+                    .build()
+                (6 * density).toInt() + layout.height + (6 * density).toInt() // vertical padding
+            }
+        }
+        is ContentItem.Image -> {
+            // 图片高度按 4:3 估算，实际 draw 时会按真实比例
+            (8 * density).toInt() + (contentWidth * 3 / 4) + (8 * density).toInt()
+        }
+        is ContentItem.Table -> {
+            val layout = StaticLayout.Builder.obtain(ci.text, 0, ci.text.length,
+                tablePaint, contentWidth)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(0f, 1.4f)
+                .build()
+            (8 * density).toInt() + layout.height
+        }
+    }
+}
+
+/** 在 Canvas 的 y 位置绘制一个内容项，返回绘制后的新 y。 */
+@Suppress("DEPRECATION")
+private fun drawItem(
+    canvas: Canvas,
+    item: ChapterContentItem,
+    y: Float,
+    contentWidth: Int,
+    paddingLeft: Int,
+    bodyPaint: TextPaint,
+    titlePaint: TextPaint,
+    tablePaint: TextPaint,
+    density: Float,
+    lineSpacingMult: Float
+): Float = when (item) {
+    is ChapterContentItem.ChapterHeader -> {
+        var cy = y + 12 * density
+        if (item.chapterIndex > 0) {
+            // 分隔线
+            cy += 12 * density
+            val lineY = cy
+            canvas.drawLine(paddingLeft.toFloat(), lineY,
+                (paddingLeft + contentWidth).toFloat(), lineY,
+                Paint().apply { color = AndroidColor.LTGRAY; strokeWidth = density / 2f })
+            cy += 12 * density
+        }
+        val layout = StaticLayout.Builder.obtain(item.title, 0, item.title.length,
+            titlePaint, contentWidth)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setLineSpacing(0f, 1.3f)
+            .build()
+        canvas.save()
+        canvas.translate(paddingLeft.toFloat(), cy)
+        layout.draw(canvas)
+        canvas.restore()
+        cy + layout.height + 12 * density
+    }
+    is ChapterContentItem.Content -> when (val ci = item.item) {
+        is ContentItem.Text -> {
+            if (ci.text.isBlank()) y
+            else {
+                val cy = y + 6 * density
+                val plainText = preparePlainText(ci.text)
+                val layout = StaticLayout.Builder.obtain(plainText, 0, plainText.length,
+                    bodyPaint, contentWidth)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setLineSpacing(0f, lineSpacingMult)
+                    .build()
+                canvas.save()
+                canvas.translate(paddingLeft.toFloat(), cy)
+                layout.draw(canvas)
+                canvas.restore()
+                cy + layout.height + 6 * density
+            }
+        }
+        is ContentItem.Image -> {
+            val cy = y + 8 * density
+            val file = java.io.File(ci.path)
+            if (file.exists()) {
+                val srcBmp = android.graphics.BitmapFactory.decodeFile(file.path)
+                if (srcBmp != null && srcBmp.width > 0) {
+                    val scaled = Bitmap.createScaledBitmap(srcBmp, contentWidth,
+                        (contentWidth * srcBmp.height / srcBmp.width.toFloat()).toInt(), true)
+                    srcBmp.recycle()
+                    canvas.drawBitmap(scaled, paddingLeft.toFloat(), cy, null)
+                    scaled.recycle()
+                    cy + scaled.height + 8 * density
+                } else {
+                    srcBmp?.recycle()
+                    cy + (contentWidth * 3 / 4) // fallback
+                }
+            } else cy + (contentWidth * 3 / 4)
+        }
+        is ContentItem.Table -> {
+            val cy = y + 8 * density
+            val layout = StaticLayout.Builder.obtain(ci.text, 0, ci.text.length,
+                tablePaint, contentWidth)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(0f, 1.4f)
+                .build()
+            canvas.save()
+            canvas.translate(paddingLeft.toFloat(), cy)
+            layout.draw(canvas)
+            canvas.restore()
+            cy + layout.height + 4 * density
+        }
+    }
+}
+
+/**
+ * 将含角标标记的纯文本转换为截图用的普通文本：
+ * ^label|content^ → [label: content]
+ * 首行添加两格全角空格缩进（与 RichParagraph.firstLineIndent 一致）。
+ */
+private fun preparePlainText(text: String): String {
+    val replaced = ANNOTATION_REGEX.replace(text) { match ->
+        val label = match.groupValues[1]
+        val content = match.groupValues[2]
+        if (content.isNotBlank()) "[$label: $content]" else "[$label]"
+    }
+    return "\u3000\u3000$replaced" // 首行缩进
+}
+
 @Composable
 fun LongScreenshotDialog(
     allItems: List<ChapterContentItem>,
@@ -847,7 +1096,6 @@ fun LongScreenshotDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val graphicsLayer = rememberGraphicsLayer()
     val scope = rememberCoroutineScope()
 
     var scopeMode by remember { mutableStateOf(ScreenshotScope.CHAPTER) }
@@ -858,14 +1106,6 @@ fun LongScreenshotDialog(
     var isBusy by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
-    val fontFamily = when (displaySettings.fontFamily) {
-        com.deepread.data.FontFamily.SERIF -> androidx.compose.ui.text.font.FontFamily.Serif
-        com.deepread.data.FontFamily.MONOSPACE -> androidx.compose.ui.text.font.FontFamily.Monospace
-        else -> androidx.compose.ui.text.font.FontFamily.Default
-    }
-    val background = MaterialTheme.colorScheme.surface
-    val textColor = MaterialTheme.colorScheme.onSurface
-
     fun captureAndConsume(share: Boolean) {
         if (rangeStart >= rangeEnd) {
             statusMessage = "当前范围没有可截取的内容"
@@ -875,8 +1115,11 @@ fun LongScreenshotDialog(
         statusMessage = null
         scope.launch {
             try {
-                val bitmap = graphicsLayer.captureToImage().asAndroidBitmap()
+                // 使用经典 Android Canvas API 渲染（不依赖 Compose 版本）
+                val screenWidthPx = context.resources.displayMetrics.widthPixels
+                val bitmap = renderItemsToBitmap(context, allItems, rangeStart, rangeEnd, displaySettings, screenWidthPx)
                 val uri = saveBitmapToGallery(context, bitmap)
+                bitmap.recycle()
                 if (uri != null) {
                     statusMessage = "已保存到相册 Pictures/DeepRead"
                     if (share) shareImageUri(context, uri)
@@ -884,12 +1127,14 @@ fun LongScreenshotDialog(
                     statusMessage = "保存失败（存储不可用）"
                 }
             } catch (e: Exception) {
-                statusMessage = "截取失败（内容可能过长）：${e.message}"
+                statusMessage = "截取失败：${e.message}"
             } finally {
                 isBusy = false
             }
         }
     }
+
+    val background = MaterialTheme.colorScheme.surface
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -928,6 +1173,7 @@ fun LongScreenshotDialog(
                     )
                 }
 
+                // 预览区：只做范围确认，不做实际捕获
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -935,73 +1181,51 @@ fun LongScreenshotDialog(
                         .background(background)
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
-                    Box(modifier = Modifier.graphicsLayer(graphicsLayer)) {
-                        Column(modifier = Modifier.background(background)) {
-                            for (i in rangeStart until rangeEnd) {
-                                when (val item = allItems[i]) {
-                                    is ChapterContentItem.ChapterHeader -> {
-                                        if (item.chapterIndex > 0) {
-                                            HorizontalDivider(
-                                                modifier = Modifier.padding(vertical = 24.dp),
-                                                color = MaterialTheme.colorScheme.outlineVariant
-                                            )
-                                        }
-                                        Text(
-                                            text = item.title,
-                                            modifier = Modifier.padding(vertical = 12.dp),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = textColor
+                    Column(modifier = Modifier.background(background)) {
+                        val previewCount = minOf(rangeEnd - rangeStart, 50) // 预览最多50条
+                        for (i in rangeStart until minOf(rangeStart + previewCount, rangeEnd)) {
+                            when (val item = allItems[i]) {
+                                is ChapterContentItem.ChapterHeader -> {
+                                    if (item.chapterIndex > 0) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(vertical = 24.dp),
+                                            color = MaterialTheme.colorScheme.outlineVariant
                                         )
                                     }
-                                    is ChapterContentItem.Content -> {
-                                        when (val ci = item.item) {
-                                            is ContentItem.Image -> {
-                                                val file = File(ci.path)
-                                                if (file.exists()) {
-                                                    val bmp = remember(file.path) {
-                                                        try { android.graphics.BitmapFactory.decodeFile(file.path) } catch (_: Exception) { null }
-                                                    }
-                                                    if (bmp != null) {
-                                                        val isIcon = bmp.width <= 150 && bmp.height <= 150
-                                                        Image(
-                                                            bitmap = bmp.asImageBitmap(),
-                                                            contentDescription = null,
-                                                            modifier = Modifier.then(
-                                                                if (isIcon) Modifier.size(32.dp)
-                                                                else Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(4.dp))
-                                                            ),
-                                                            contentScale = if (isIcon) ContentScale.Fit else ContentScale.FillWidth
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            is ContentItem.Table -> {
-                                                Text(
+                                    Text(
+                                        text = item.title,
+                                        modifier = Modifier.padding(vertical = 12.dp),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                is ChapterContentItem.Content -> {
+                                    when (val ci = item.item) {
+                                        is ContentItem.Image -> Text("[图片]", color = Color.Gray)
+                                        is ContentItem.Table -> Text(ci.text, color = Color.Gray)
+                                        is ContentItem.Text -> {
+                                            if (ci.text.isNotBlank()) {
+                                                RichParagraph(
                                                     text = ci.text,
-                                                    modifier = Modifier.padding(vertical = 8.dp),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = Color.Gray
+                                                    modifier = Modifier.padding(vertical = 6.dp),
+                                                    firstLineIndent = true,
+                                                    fontSize = displaySettings.fontSize,
+                                                    lineSpacing = displaySettings.lineSpacing
                                                 )
-                                            }
-                                            is ContentItem.Text -> {
-                                                if (ci.text.isNotBlank()) {
-                                                    RichParagraph(
-                                                        text = ci.text,
-                                                        modifier = Modifier.padding(vertical = 6.dp),
-                                                        firstLineIndent = true,
-                                                        fontSize = displaySettings.fontSize,
-                                                        lineSpacing = displaySettings.lineSpacing,
-                                                        fontFamily = fontFamily
-                                                    )
-                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                            Spacer(modifier = Modifier.height(40.dp))
                         }
+                        if (rangeEnd - rangeStart > 50) {
+                            Text(
+                                text = "... 共 ${rangeEnd - rangeStart} 条内容",
+                                color = Color.Gray,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(40.dp))
                     }
                 }
             }
