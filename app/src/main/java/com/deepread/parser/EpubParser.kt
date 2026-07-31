@@ -69,7 +69,10 @@ class EpubParser(private val context: Context) {
 
         val spineChapters = readingOrder.mapIndexed { index, link ->
             val content = readChapterContent(publication, link, imageDir)
-            val title = findTocTitle(toc, link) ?: link.title ?: "第 ${index + 1} 章"
+            val title = findTocTitle(toc, link)
+                ?: extractTitleFromContent(content)
+                ?: link.title
+                ?: "(第 ${index + 1} 节)"   // 用"节"区分于真实章号，提示用户这是衍生标题
             Chapter(bookId = bookId, index = index, title = title, content = content, readiumHref = link.href.toString())
         }
 
@@ -83,6 +86,45 @@ class EpubParser(private val context: Context) {
         if (exact != null) return exact.title
         val spineBase = spineHref.substringBefore("#")
         return toc.find { it.href.toString().substringBefore("#") == spineBase }?.title
+    }
+
+    /**
+     * 当 TOC 中找不到匹配时，从 HTML 内容自身提取标题。
+     * 优先级：<title> 标签 → 第一个 <h1>~<h6> → 首段有意义的正文（<p>/<span>）
+     *
+     * 适用场景：某些 EPUB 的 spine 包含 NCX/TOC 未收录的内容文件
+     * （如 chapter001_0001.xhtml），这些文件有实际内容但无目录条目。
+     */
+    private fun extractTitleFromContent(htmlContent: String): String? {
+        // 1. <title> 标签，排除无意义默认值
+        val titleTag = Regex("<title>([^<]{1,80})</title>", RegexOption.IGNORE_CASE).find(htmlContent)
+        if (titleTag != null) {
+            val t = titleTag.groupValues[1].trim()
+            if (t.isNotEmpty() && t !in listOf("未知", "Untitled", "Untitled Document", "Chapter")) {
+                return t
+            }
+        }
+        // 2. 第一个 h1~h6 的纯文本
+        val heading = Regex("<h([1-6])[^>]*>([^<]{1,80})</h\\1>", RegexOption.IGNORE_CASE).find(htmlContent)
+        if (heading != null) {
+            return heading.groupValues[2].trim().takeIf { it.isNotEmpty() }
+        }
+        // 3. 去除所有 HTML 标签后，取第一个非空且非纯符号的文本行（最多 30 字）
+        val bodyMatch = Regex("<body[^>]*>(.*)</body>", RegexOption.DOT_MATCHES_ALL).find(htmlContent)
+        if (bodyMatch != null) {
+            // 先去掉脚注块
+            val withoutFootnotes = bodyMatch.groupValues[1]
+                .replace(Regex("<aside[^>]*epub:type=[\"']footnote[\"'][^>]*>.*?</aside>", RegexOption.DOT_MATCHES_ALL), "")
+                .replace(Regex("<[^>]+>"), " ")  // 去剩余标签，替换为空格保持文字连贯
+            for (line in withoutFootnotes.split("\n")) {
+                val trimmed = line.trim().replace(Regex("\\s+"), " ")
+                // 至少 4 个字符、包含至少一个汉字/字母/数字（排除纯标点行）
+                if (trimmed.length >= 4 && Regex("[\\u4e00-\\u9fffA-Za-z0-9]").containsMatchIn(trimmed)) {
+                    return trimmed.take(30)
+                }
+            }
+        }
+        return null
     }
 
     private suspend fun readChapterContent(publication: Publication, link: Link, imageDir: File): String {

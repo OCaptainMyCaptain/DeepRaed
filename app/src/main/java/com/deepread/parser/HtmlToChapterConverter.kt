@@ -38,7 +38,8 @@ object HtmlToChapterConverter {
                 "img" -> {
                     // 顶层 img（不在文本段落内）：角标内联，否则按图片处理
                     if (isAnnotationIcon(el)) {
-                        sb.append("^${resolveAnnotationLabel(el)}^")
+                        val (label, content) = resolveAnnotation(el)
+                        sb.append("^$label|$content^")
                     } else {
                         val src = el.attr("src").ifEmpty { el.attr("data-src") }
                         if (src.isNotEmpty()) {
@@ -73,7 +74,8 @@ object HtmlToChapterConverter {
                 when (node.tagName()) {
                     "img" -> {
                         if (isAnnotationIcon(node)) {
-                            sb.append("^${resolveAnnotationLabel(node)}^")
+                            val (label, content) = resolveAnnotation(node)
+                            sb.append("^$label|$content^")
                         } else {
                             val src = node.attr("src").ifEmpty { node.attr("data-src") }
                             if (src.isNotEmpty()) {
@@ -106,15 +108,20 @@ object HtmlToChapterConverter {
         return false
     }
 
-    /** 解析角标标签（注/译等） */
-    private fun resolveAnnotationLabel(el: Element): String {
-        val raw = el.attr("alt").ifBlank { el.attr("title") }.ifBlank { el.attr("aria-label") }
-        return when {
+    /** 解析角标标签与内容：返回 (显示标签, 完整注释内容) */
+    private fun resolveAnnotation(el: Element): Pair<String, String> {
+        val alt = el.attr("alt").trim()
+        val title = el.attr("title").trim()
+        val raw = alt.ifBlank { title }.ifBlank { el.attr("aria-label").trim() }
+        val label = when {
             "译" in raw -> "译"
             "注" in raw -> "注"
             raw.isNotEmpty() -> raw.take(2)
             else -> "注"
         }
+        // 内容：取原始完整文本（去掉标签关键词后剩余的部分），若无额外内容则用原始全文
+        val content = raw.takeIf { it.isNotEmpty() && it != label } ?: raw
+        return Pair(label, content.ifBlank { "「$label」" })
     }
 
     fun extractTableText(table: Element): String =

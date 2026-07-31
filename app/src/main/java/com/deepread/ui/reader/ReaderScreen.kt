@@ -321,19 +321,19 @@ fun ReaderScreen(
                         chapterContent = uiState.currentChapter?.content,
                         showTtsControlBar = ttsState.isPlaying || ttsState.isPaused,
                         isTtsPlaying = ttsState.isPlaying,
-                        onAnnotationClick = { label, _ ->
-                            annotationState = label to ""
+                        onAnnotationClick = { label, content ->
+                            annotationState = label to content
                         }
                     )
 
                     // 角标（注/译）弹窗
-                    annotationState?.let { (label, _) ->
+                    annotationState?.let { (label, content) ->
                         androidx.compose.material3.AlertDialog(
                             onDismissRequest = { annotationState = null },
                             title = { Text(text = "【$label】", fontWeight = FontWeight.Bold) },
                             text = {
                                 Text(
-                                    text = "这是「$label」注释标记所在位置。当前版本仅标记位置，注释正文需后续从 EPUB 脚注解析。",
+                                    text = content.ifBlank { "这是「$label」标记的注释位置。" },
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             },
@@ -988,24 +988,25 @@ fun RichParagraph(
         }
         val indentOffset = if (firstLineIndent) 2 else 0
 
-        // ---- 角标标记处理（^注^ / ^译^）----
+        // ---- 角标标记处理（^label|content^）----
         // 在切词之前，先把角标标记从文本中抽取出来，替换为上标可点击文本，
         // 并记录其在"干净文本"中的插入位置，使角标内联、不独占一行。
-        val annotationRegex = Regex("\\^([\\u4e00-\\u9fffA-Za-z0-9]+)\\^")
+        val annotationRegex = Regex("\\^([^|]+)\\|([^\\^]*)\\^")
         val annMatches = annotationRegex.findAll(text).toList()
         val cleanText = text.replace(annotationRegex, "")
         // 记录每个标记在 cleanText 中的插入位置（按左到右累积移除的字符数换算）
-        val annPositions = mutableListOf<Pair<Int, String>>()
+        data class AnnInfo(val pos: Int, val label: String, val content: String)
+        val annPositions = mutableListOf<AnnInfo>()
         var removedBefore = 0
         for (m in annMatches) {
-            annPositions.add(Pair(m.range.first - removedBefore, m.groupValues[1]))
+            annPositions.add(AnnInfo(m.range.first - removedBefore, m.groupValues[1], m.groupValues[2]))
             removedBefore += m.value.length
         }
 
         val b = this // AnnotatedString.Builder 引用，供内联 lambda 使用
-        val emitAnnotation: (String) -> Unit = { label ->
+        val emitAnnotation: (AnnInfo) -> Unit = { ann ->
             if (onAnnotationClick != null) {
-                b.pushStringAnnotation(tag = "ANNOTATION", annotation = label)
+                b.pushStringAnnotation(tag = "ANNOTATION", annotation = "${ann.label}|${ann.content}")
             }
             b.withStyle(
                 style = SpanStyle(
@@ -1014,7 +1015,7 @@ fun RichParagraph(
                     baselineShift = BaselineShift.Superscript,
                     fontWeight = FontWeight.Bold
                 )
-            ) { b.append(label) }
+            ) { b.append(ann.label) }
             if (onAnnotationClick != null) {
                 b.pop()
             }
@@ -1027,8 +1028,8 @@ fun RichParagraph(
         var annIdx = 0
         for (match in tokenRegex.findAll(cleanText)) {
             // 在 token 之前插入落在本位置之前的角标
-            while (annIdx < annPositions.size && annPositions[annIdx].first <= match.range.first) {
-                emitAnnotation(annPositions[annIdx].second)
+            while (annIdx < annPositions.size && annPositions[annIdx].pos <= match.range.first) {
+                emitAnnotation(annPositions[annIdx])
                 annIdx++
             }
             if (match.range.first > lastEnd) {
@@ -1046,7 +1047,7 @@ fun RichParagraph(
         }
         // 插入剩余的角标
         while (annIdx < annPositions.size) {
-            emitAnnotation(annPositions[annIdx].second)
+            emitAnnotation(annPositions[annIdx])
             annIdx++
         }
         if (lastEnd < cleanText.length) {
@@ -1118,7 +1119,10 @@ fun RichParagraph(
                                     tag = "ANNOTATION", start = tapOffset, end = tapOffset
                                 ).firstOrNull()
                                 if (annAnn != null) {
-                                    onAnnotationClick(annAnn.item, "")
+                                    val parts = annAnn.item.split("|", limit = 2)
+                                    val label = parts.getOrElse(0) { "注" }
+                                    val content = parts.getOrElse(1) { "" }
+                                    onAnnotationClick(label, content)
                                     return@detectTapGestures
                                 }
                             }
