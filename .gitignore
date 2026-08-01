@@ -37,3 +37,6 @@ node_modules/
 # Resources (database scripts, not part of app)
 resources/
 scripts/
+
+# NDK build cache
+app/.cxx/
