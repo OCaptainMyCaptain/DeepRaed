@@ -15,8 +15,8 @@
     <application
         android:name=".DeepReadApp"
         android:allowBackup="true"
-        android:icon="@drawable/ic_launcher_foreground"
-        android:roundIcon="@drawable/ic_launcher_foreground"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:label="知阅"
         android:supportsRtl="true"
         android:theme="@style/Theme.DeepRead">
