@@ -94,7 +94,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.MediaStore
-import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Close
@@ -1143,13 +1142,18 @@ fun LongScreenshotDialog(
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "关闭")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Default.Close, contentDescription = "关闭")
+                        }
+                        Text("长截屏", style = MaterialTheme.typography.titleMedium)
                     }
-                    Text("长截屏", style = MaterialTheme.typography.titleMedium)
-                    Spacer(modifier = Modifier.weight(1f))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                     ScreenshotScope.values().forEach { mode ->
                         FilterChip(
                             selected = scopeMode == mode,
@@ -1163,7 +1167,8 @@ fun LongScreenshotDialog(
                     IconButton(onClick = { captureAndConsume(true) }) {
                         Icon(Icons.Default.Share, contentDescription = "分享")
                     }
-                }
+                    } // end right-side Row
+                } // end toolbar Row
 
                 if (statusMessage != null) {
                     Text(
