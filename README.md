@@ -187,6 +187,10 @@ Most other dependencies are permissive (Apache-2.0 / MIT / BSD). Full attributio
    本软件按「现状」提供，不提供任何明示或暗示的担保。作者与贡献者不对因使用本软件导致的任何直接或间接损失负责。
    The software is provided "as is", without any express or implied warranty. Authors and contributors are not liable for any direct or indirect damages arising from its use.
 
+6. **开发背景与安全声明 / Development background & security**
+   本应用由作者借助编程工具并搭配大模型辅助开发完成，作者并非专业 Android 开发从业者。受此限制，软件难以做到全方位安全防护，无法保证规避全部潜在漏洞与安全隐患。请使用者自行甄别风险，**所有使用风险由使用者自行承担**。
+   This app was built by the author using coding tools together with large-language-model assistance; the author is not a professional Android developer. Consequently, the software cannot offer comprehensive security protection and cannot guarantee that all potential vulnerabilities or security weaknesses are avoided. Users should assess the risks on their own — **all usage risks are borne solely by the user**.
+
 ---
 
 ## 隐私 / Privacy
