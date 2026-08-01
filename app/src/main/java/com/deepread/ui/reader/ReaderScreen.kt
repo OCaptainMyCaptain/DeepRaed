@@ -110,6 +110,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import com.deepread.data.DisplaySettings
 import com.deepread.tts.TtsState
 import com.deepread.ui.translation.TranslationCard
@@ -188,6 +189,9 @@ fun ReaderScreen(
             )
         }
     ) {
+        // 显式启用系统滚动截图（ScrollCapture，Android 11+）
+        // 确保即使某些 ROM 默认禁用，系统截屏后也能出现"长截图"并自动拼接
+        LocalView.current.isScrollCaptureEnabled = true
         var showLongScreenshot by remember { mutableStateOf(false) }
         Scaffold(
             topBar = {

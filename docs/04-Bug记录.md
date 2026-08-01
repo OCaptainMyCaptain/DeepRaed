@@ -124,6 +124,15 @@
 
 ---
 
+## Phase 9: 长截图
+
+| # | 模块 | Bug 描述 | 复现步骤 | 严重程度 | 状态 | 修复说明 |
+|---|------|----------|----------|----------|------|----------|
+| 1 | 系统长截图 | 系统截图后无"长截图"选项 / 长截图截不全、黑屏 | 在阅读页用系统快捷键(电源+音量下)截图 → 系统截图面板无"长截图"按钮；或点击后内容缺失/黑屏 | P2 | ⚪ 暂不处理 | **机制**：系统滚动长截图是 Android 11(API30) 引入的 `ScrollCapture` 框架，APP 无法主动调用、只能"不阻止"。代码已满足全部前提：① 无 `FLAG_SECURE`(防截屏标志)；② `LazyColumn` 正常可滚动(`fillMaxSize`+`rememberLazyListState`，未禁用滚动)；③ Manifest/Activity 无特殊 window 限制。→ **Android 11+ 理论上自动工作**（Compose 1.6 已内置 LazyColumn 的 ScrollCapture 支持）；**Android 10 系统框架不支持**，厂商(小米MIUI等)长截图对 Compose 虚拟化 LazyColumn 可能不完美（只渲染可见项）。已加 `LocalView.current.isScrollCaptureEnabled = true` 保底（commit 54fdca8 之后）。**Workaround**：APP 内自定义截长图（见 #2）可靠截取当前章/从当前位置/全书。 |
+| 2 | 自定义截长图 | 阅读页工具栏新增"长截屏"入口，将内容渲染为 Bitmap 保存相册/分享 | 需求：APP 内可靠截取长文（规避系统长截图在 Android 10/部分 ROM 上的兼容问题） | P2 | 🟢 已实现 | 见对话：Compose BOM 2024.06(≈1.6) 无 `captureToImage` 等 API，改用经典 Android Canvas(`TextPaint`+`StaticLayout`) 渲染；三种范围(本章/从当前位置/全书)；保存至 MediaStore `Pictures/DeepRead`(无需存储权限)+系统分享。commit 链 a312ade→fbe8dc6→dccb252→e745370→54fdca8 |
+
+
+
 ## 严重程度说明
 
 | 等级 | 说明 |
