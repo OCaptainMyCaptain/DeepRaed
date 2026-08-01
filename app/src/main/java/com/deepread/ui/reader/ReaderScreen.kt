@@ -100,7 +100,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Dialog
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
 import android.graphics.Canvas
@@ -890,7 +890,7 @@ private fun renderItemsToBitmap(
 
     val titlePaint = TextPaint(bodyPaint).apply {
         textSize = bodyTextSize * 1.4f
-        isFakeBold = true
+        isFakeBoldText = true
     }
 
     val tablePaint = TextPaint(bodyPaint).apply {
