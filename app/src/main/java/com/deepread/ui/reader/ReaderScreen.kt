@@ -498,7 +498,11 @@ fun ReaderTopBar(
                 Icon(Icons.AutoMirrored.Filled.List, contentDescription = "目录")
             }
             IconButton(onClick = onScreenshot) {
-                Icon(Icons.Default.CropFree, contentDescription = "长截屏")
+                Icon(
+                    Icons.Default.CropFree,
+                    contentDescription = "长截屏",
+                    tint = MaterialTheme.colorScheme.primary
+                )
             }
         },
         colors = TopAppBarDefaults.topAppBarColors(
